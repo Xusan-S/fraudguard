@@ -1,0 +1,128 @@
+# Simulator config. Same config + same seed = the same data on every laptop.
+# Run: python -m simulator.generate
+
+version: v1            # output goes to data/<version>/
+seed: 42
+n_users: 3000
+days: 90
+start_date: "2026-09-01"
+warmup_days: 30        # first 30 days of every user: no fraud, no normal anomalies (this builds the "normal")
+
+splits:                # by users, not by operations
+  train: 0.60
+  val: 0.15
+  test_seen: 0.15
+  test_unseen: 0.10
+
+cities:                # probability of being the home city
+  Tashkent: 0.50
+  Samarkand: 0.10
+  Bukhara: 0.08
+  Namangan: 0.08
+  Andijan: 0.08
+  Fergana: 0.08
+  Nukus: 0.08
+
+# Amounts are in UZS. payments / p2p / cash: [operations per day, median amount, sigma].
+# Amounts are lognormal around the median; sigma = how spread out they are.
+personas:
+  student:
+    share: 0.30
+    active_hours: [[10, 24]]                  # day and evening
+    start_balance: [100000, 800000]
+    n_regular_recipients: [3, 6]
+    income:
+      - {kind: stipend, days_of_month: [25], median: 600000, sigma: 0.1}
+      - {kind: family_transfer, days_of_month: [1, 15], median: 900000, sigma: 0.3}
+    payments:
+      cafe: [0.7, 35000, 0.5]
+      taxi: [0.5, 20000, 0.4]
+      online_shop: [0.12, 120000, 0.7]
+    p2p: [0.25, 50000, 0.6]                   # friends
+    cash: [0.03, 150000, 0.4]
+
+  office_worker:
+    share: 0.35
+    active_hours: [[7, 9], [12, 14], [18, 23]] # morning, lunch, evening
+    start_balance: [1000000, 6000000]
+    n_regular_recipients: [2, 5]
+    income:
+      - {kind: salary, days_of_month: [5, 20], median: 4000000, sigma: 0.05}
+    payments:
+      groceries: [0.6, 120000, 0.5]
+      utilities: [0.035, 400000, 0.3]
+      taxi: [0.5, 25000, 0.4]
+      cafe: [0.3, 50000, 0.5]
+      online_shop: [0.1, 200000, 0.7]
+    p2p: [0.15, 400000, 0.5]                  # family
+    cash: [0.04, 400000, 0.4]
+
+  pensioner:
+    share: 0.20
+    active_hours: [[8, 19]]                   # day
+    start_balance: [300000, 3000000]
+    n_regular_recipients: [1, 3]
+    income:
+      - {kind: pension, days_of_month: [10], median: 2500000, sigma: 0.05}
+    payments:
+      groceries: [0.6, 55000, 0.5]
+      pharmacy: [0.25, 45000, 0.5]
+      utilities: [0.035, 300000, 0.3]
+    p2p: [0.05, 200000, 0.5]
+    cash: [0.05, 300000, 0.3]
+
+  entrepreneur:
+    share: 0.15
+    active_hours: [[0, 24]]                   # any time
+    start_balance: [30000000, 80000000]
+    n_regular_recipients: [4, 10]
+    income:
+      - {kind: business, prob_per_day: 0.08, median: 30000000, sigma: 0.6}
+    payments:
+      wholesale: [0.2, 4000000, 0.6]
+      groceries: [0.4, 200000, 0.5]
+      restaurant: [0.3, 250000, 0.5]
+      taxi: [0.5, 40000, 0.4]
+      online_shop: [0.2, 500000, 0.7]
+    p2p: [0.35, 2500000, 0.7]                 # suppliers, partners
+    cash: [0.05, 2000000, 0.5]
+
+# Honest clients who sometimes look suspicious. E2 experiment: set to false.
+normal_anomalies: true
+normal_anomaly_probs:  # chance that a user has this event once after warmup
+  trip: 0.25           # 2-4 days in another city
+  big_purchase: 0.25   # 30-70% of the balance on electronics
+  night_transfer: 0.20 # transfer to a known recipient at 00-05
+  new_phone: 0.15      # switches to a new device for good
+  new_merchant: 0.30   # first payment to a merchant never used before
+
+fraud:
+  attacked_user_share: 0.30                             # each attacked user gets exactly one attack
+  seen_scenarios: [ato_cashout, card_testing, sim_swap] # train, val, test_seen
+  unseen_scenarios: [slow_drain, social_engineering]    # only test_unseen
+  scenarios:
+    ato_cashout:            # account takeover: new device, most of the balance out within an hour
+      night_prob: 0.6       # masking: not always at night
+      same_city_prob: 0.5
+      n_recipients: [1, 3]
+      balance_frac: [0.6, 0.98]   # masking: not always the whole balance
+      window_min: 60
+    card_testing:           # small test payments in unknown online shops, then a big purchase
+      other_city_prob: 0.5
+      n_tests: [3, 10]
+      test_amount: [3000, 20000]
+      window_min: 10
+      big_balance_frac: [0.4, 0.9]
+    sim_swap:               # new device, fast p2p transfers, cash in another city
+      n_transfers: [2, 5]
+      window_min: 30
+      balance_frac: [0.5, 0.9]
+      cash_delay_hours: [1, 6]
+      cash_balance_frac: [0.7, 1.0]
+    slow_drain:             # old device, one small transfer a day to one new recipient
+      n_days: [4, 8]
+      amount_x_p2p_median: [0.6, 1.4]
+    social_engineering:     # "safe account": the client sends money himself, own device, daytime
+      n_transfers: [1, 2]
+      balance_frac: [0.5, 0.95]
+      hours: [10, 18]
