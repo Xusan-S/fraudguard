@@ -42,7 +42,7 @@ def make_fake_dataset(folder, n_users=300, txns_per_user=40, seed=0):
             income = (not fraud) and k % 10 == 0  # salary / pension now and then
             anomaly = "none"
             if not fraud and not income and rng.random() < 0.03:
-                anomaly = rng.choice(["trip", "big_purchase", "night_transfer", "new_phone", "new_merchant"])
+                anomaly = rng.choice(["travel", "big_purchase", "night_transfer", "new_device", "new_merchant"])
             amount = float(rng.lognormal(11, 0.6))  # around 60 000 UZS
             if fraud or anomaly == "big_purchase":
                 amount *= rng.uniform(2, 6)

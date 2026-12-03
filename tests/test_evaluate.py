@@ -196,10 +196,10 @@ def test_false_blocks_by_anomaly_type(tmp_path):
     pred_dir = tmp_path / "predictions"
     pred_dir.mkdir()
     # On val everything gets 0 -> threshold 0. On test the model gives 1 to every
-    # "trip" operation and 0 to the rest -> all travel blocked, nothing else
+    # "travel" operation and 0 to the rest -> all travel blocked, nothing else
     pd.DataFrame({"txn_id": txns["txn_id"], "score": 0.0}).to_csv(
         pred_dir / "m_fake_val.csv", index=False)
-    score = (txns["normal_anomaly"] == "trip").astype(float)
+    score = (txns["normal_anomaly"] == "travel").astype(float)
     for split in ["test_seen", "test_unseen"]:
         pd.DataFrame({"txn_id": txns["txn_id"], "score": score}).to_csv(
             pred_dir / f"m_fake_{split}.csv", index=False)
@@ -207,7 +207,7 @@ def test_false_blocks_by_anomaly_type(tmp_path):
     labels = load_labels("fake", str(tmp_path / "data"))
     _, _, anomaly_rows = evaluate_model(labels, "m", "fake", str(pred_dir))
     by_type = {r["normal_anomaly"]: r["fpr"] for r in anomaly_rows}
-    assert by_type["trip"] == 1.0
+    assert by_type["travel"] == 1.0
     assert by_type["big_purchase"] == 0.0
 
 
