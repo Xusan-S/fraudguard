@@ -90,10 +90,10 @@ personas:
 # Honest clients who sometimes look suspicious. E2 experiment: set to false.
 normal_anomalies: true
 normal_anomaly_probs:  # chance that a user has this event once after warmup
-  trip: 0.25           # 2-4 days in another city
+  travel: 0.25           # 2-4 days in another city
   big_purchase: 0.25   # 30-70% of the balance on electronics
   night_transfer: 0.20 # transfer to a known recipient at 00-05
-  new_phone: 0.15      # switches to a new device for good
+  new_device: 0.15      # switches to a new device for good
   new_merchant: 0.30   # first payment to a merchant never used before
 
 fraud:

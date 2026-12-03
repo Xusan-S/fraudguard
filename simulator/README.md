@@ -34,8 +34,8 @@ All parameters and the seed are in `configs/simulator.yaml`. The same config giv
 | `balance_after` | float | Balance after the operation. Balance before = `balance_after` + amount (or - amount for income) |
 | `is_fraud` | int | 0 / 1 |
 | `fraud_scenario` | str | `none` or scenario name |
-| `attack_id` | int | `-1` for honest operations; one id per attack, to count caught attacks |
-| `normal_anomaly` | str | `none` or `trip`, `big_purchase`, `night_transfer`, `new_phone`, `new_merchant`. For "FPR on normal anomalies" |
+| `attack_id` | int | `-1` for honest operations. Unique across the whole dataset (one attack per attacked user), to count caught attacks |
+| `normal_anomaly` | str | `none` or `travel`, `big_purchase`, `night_transfer`, `new_device`, `new_merchant`. For "FPR on normal anomalies", can be broken down by type |
 
 **Label columns, never use as features:** `is_fraud`, `fraud_scenario`, `attack_id`, `normal_anomaly`.
 

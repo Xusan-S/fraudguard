@@ -98,18 +98,18 @@ def add_normal_anomalies(events, user, persona, cfg, rng):
     def daytime(d):
         return d * DAY + int(rng.integers(10 * HOUR, 20 * HOUR))
 
-    if rng.random() < probs["trip"]:
+    if rng.random() < probs["travel"]:
         d0 = random_day()
         t0, t1 = d0 * DAY, (d0 + int(rng.integers(2, 5))) * DAY
         trip_city = other_city(rng, cities, user.home_city)
         for e in events:
             if t0 <= e["t"] < t1 and e["txn_type"] != "income":
                 e["city"] = trip_city
-                e["normal_anomaly"] = "trip"
+                e["normal_anomaly"] = "travel"
         hotel = new_merchants(rng, user, "hotel", 1)[0]
         events.append(make_event(t0 + 15 * HOUR, "card_payment", user.own_device(t0), trip_city,
                                  amount=float(lognormal(rng, 600000, 0.4)), category="hotel",
-                                 recipient=hotel, anomaly="trip"))
+                                 recipient=hotel, anomaly="travel"))
 
     if rng.random() < probs["big_purchase"]:
         t = daytime(random_day())
@@ -135,7 +135,7 @@ def add_normal_anomalies(events, user, persona, cfg, rng):
                                  anomaly="new_merchant"))
 
     # New phone goes last: from that moment every own operation uses the new device
-    if rng.random() < probs["new_phone"]:
+    if rng.random() < probs["new_device"]:
         t0 = random_day() * DAY
         new_dev = user.new_device()
         user.phone_change = (t0, new_dev)
@@ -144,6 +144,6 @@ def add_normal_anomalies(events, user, persona, cfg, rng):
             if e["t"] >= t0 and e["device_id"] != "none":
                 e["device_id"] = new_dev
                 if marked < 3 and e["normal_anomaly"] == "none":  # first operations from the new phone
-                    e["normal_anomaly"] = "new_phone"
+                    e["normal_anomaly"] = "new_device"
                     marked += 1
     return events
