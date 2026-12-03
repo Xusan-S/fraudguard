@@ -53,6 +53,17 @@ def _times_after(rng, t0, n, window_sec):
     return t0 + np.sort(rng.integers(0, max(1, int(window_sec)), size=n))
 
 
+def _after_income(rng, cfg, events, max_delay_hours=3):
+    """A moment 0-3 h after the salary / pension came in (the trojan sees the SMS about it),
+    or None if there was no income after warmup."""
+    warm, days = cfg["warmup_days"], cfg["days"]
+    paydays = [e["t"] for e in events if e["txn_type"] == "income" and not e["is_fraud"]
+               and e["merchant_category"] != "microloan" and warm * DAY <= e["t"] < (days - 1) * DAY]
+    if not paydays:
+        return None
+    return pick(rng, paydays) + int(rng.integers(5 * 60, max_delay_hours * HOUR))
+
+
 def _attacker_network(rng, user, cfg, probs):
     """Where the attacker's connection comes from -> (network, city the bank sees)."""
     network = _choice(rng, probs)
@@ -72,14 +83,17 @@ def ato_cashout(user, persona, p, cfg, rng, attack_id, events):
       remote_access  - controls the victim's own phone (the trojan), so the device is old
       sleeper        - his device first appears days earlier with a tiny payment
     Cash-out: transfers to 1-3 new recipients, or an expensive phone bought online to resell.
-    Sometimes the attack starts minutes after the user's own operation in Uzbekistan, while the
-    attacker connects from abroad: the bank sees an impossible travel.
+    When: right after the salary / pension came in, or minutes after the user's own operation in
+    Uzbekistan while the attacker connects from abroad (the bank sees an impossible travel), or random.
     """
     warm, days = cfg["warmup_days"], cfg["days"]
-    anchor = rng.random() < p["after_user_op_prob"]
+    when = _choice(rng, p["timing_probs"])
     own_ops = [e["t"] for e in events if warm * DAY <= e["t"] < (days - 1) * DAY
                and e["txn_type"] != "income" and e["city"] == user.home_city and not e["is_fraud"]]
-    if anchor and own_ops:
+    t_income = _after_income(rng, cfg, events)
+    if when == "after_income" and t_income is not None:
+        t0 = t_income
+    elif when == "after_user_op" and own_ops:
         t0 = pick(rng, own_ops) + int(rng.integers(10 * 60, 40 * 60))
     else:
         d = _start_day(rng, cfg)
@@ -147,6 +161,9 @@ def sim_swap(user, persona, p, cfg, rng, attack_id, events):
     sends a series of transfers and takes cash, often in another city."""
     d = _start_day(rng, cfg)
     t0 = d * DAY + int(rng.integers(0, 16 * HOUR))
+    t_income = _after_income(rng, cfg, events)
+    if rng.random() < p["after_income_prob"] and t_income is not None:
+        t0 = t_income
     device = user.new_device()
     cities = list(cfg["cities"])
     network = "vpn" if rng.random() < p["vpn_prob"] else "mobile"
@@ -190,13 +207,38 @@ def slow_drain(user, persona, p, cfg, rng, attack_id, events):
 
 
 def social_engineering(user, persona, p, cfg, rng, attack_id, events):
-    """'Safe account': a caller 'from the bank' talks the client into sending money himself.
-    Own device, own network, daytime, home city: the call is not in the data."""
+    """The client is talked into sending money himself. Own device, own network, home city:
+    the persuasion is not in the data. Variants:
+      safe_account - a caller 'from the bank' says the money is in danger: 1-2 big transfers
+      loan         - '...someone is taking a loan in your name, take it yourself first and send it
+                     to a safe account': the client takes a micro-loan and sends it out within minutes
+      invoice      - entrepreneurs only: a 'supplier' sends new bank details, the client pays a usual
+                     supplier-size sum to a new account
+    """
+    variant = _choice(rng, p["variant_probs_entrepreneur"] if user.persona == "entrepreneur" else p["variant_probs"])
     d = _start_day(rng, cfg)
     t0 = d * DAY + int(rng.integers(p["hours"][0] * HOUR, p["hours"][1] * HOUR))
+    safe_account = new_recipient(rng)
+
+    if variant == "loan":
+        loan = float(rng.lognormal(np.log(p["loan_median"]), 0.5)) * user.spend
+        t1 = t0 + int(rng.integers(5 * 60, 30 * 60))
+        return [make_event(t0, "income", "none", user.home_city, amount=loan, category="microloan",
+                           scenario="social_engineering", attack_id=attack_id),
+                make_event(t1, "p2p_transfer", user.own_device(t1), user.home_city,
+                           amount=loan * _uniform(rng, [0.9, 1.3]), cap_frac=0.98, recipient=safe_account,
+                           scenario="social_engineering", attack_id=attack_id)]
+
+    if variant == "invoice":
+        n = _int(rng, [1, 2])
+        amount = persona["p2p"][1] * user.spend * _uniform(rng, p["invoice_x_p2p_median"])
+        return [make_event(t, "p2p_transfer", user.own_device(t), user.home_city, amount=amount / n,
+                           cap_frac=0.9, recipient=safe_account,
+                           scenario="social_engineering", attack_id=attack_id)
+                for t in _times_after(rng, t0, n, 2 * HOUR)]
+
     n = _int(rng, p["n_transfers"])
     fracs = _sequential_fracs(rng, n, _uniform(rng, p["balance_frac"]))
-    safe_account = new_recipient(rng)
     return [make_event(t, "p2p_transfer", user.own_device(t), user.home_city, frac=f,
                        recipient=safe_account, scenario="social_engineering", attack_id=attack_id)
             for t, f in zip(_times_after(rng, t0, n, 30 * 60), fracs)]

@@ -101,7 +101,9 @@ def simulate_user(idx, split, cfg):
     fraud = cfg["fraud"]
     if rng_fraud.random() < fraud["attacked_user_share"]:
         pool = fraud["unseen_scenarios"] if split == "test_unseen" else fraud["seen_scenarios"]
-        name = pool[rng_fraud.integers(len(pool))]
+        # who gets which scheme depends on the persona (e.g. pensioners get more phone scams)
+        weights = np.array([fraud["persona_weights"].get(persona_name, {}).get(s, 1.0) for s in pool])
+        name = pool[rng_fraud.choice(len(pool), p=weights / weights.sum())]
         events += SCENARIOS[name](user, persona, fraud["scenarios"][name], cfg, rng_fraud,
                                   attack_id=idx + 1, events=events)
 

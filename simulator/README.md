@@ -67,16 +67,16 @@ Design, scenario sources and reasoning: `docs/data_design.md`.
 
 Turned off by `normal_anomalies: false` (experiment E2).
 
-5. **Fraud.** 35% of users get one attack after warmup: one of 4 known scenarios, or, for users in `test_unseen`, one of the 3 hidden ones. The fake loan of `loan_in_your_name` is an `income` row labelled as fraud; income is not scored, it only shows in the history.
+5. **Fraud.** 35% of users get one attack after warmup: one of 4 known scenarios, or, for users in `test_unseen`, one of the 3 hidden ones. Which scheme depends on the persona (`persona_weights` in the config): pensioners get more phone scams, students more trojans and card testing, entrepreneurs more investment scams and fake invoices. The fake loan of `loan_in_your_name` is an `income` row labelled as fraud; income is not scored, it only shows in the history.
 
 | Scenario | In the data | Splits |
 | --- | --- | --- |
-| `ato_cashout` | Account takeover (e.g. APK trojan from Telegram). Way in: new device 40% / the victim's own phone via remote access 40% / "sleeper" device that appears days earlier with a tiny payment 20%. Network: VPN, datacenter abroad or mobile. 40% start 10-40 min after the user's own operation (impossible travel when abroad). Cash-out: 1-3 transfers of 50-98% of the balance to new recipients, or an expensive phone bought online (20%) | train, val, test_seen |
+| `ato_cashout` | Account takeover (e.g. APK trojan from Telegram). Way in: new device 40% / the victim's own phone via remote access 40% / "sleeper" device that appears days earlier with a tiny payment 20%. Network: VPN, datacenter abroad or mobile. When: 30% right after the salary / pension came in, 30% 10-40 min after the user's own operation (impossible travel when abroad), 40% random. Cash-out: 1-3 transfers of 50-98% of the balance to new recipients, or an expensive phone bought online (20%) | train, val, test_seen |
 | `card_testing` | 2-10 payments of 3-50k UZS in new online shops from a new device (half within 10 min, half spread over 30-120 min), then a big electronics purchase (sometimes hours later) | train, val, test_seen |
-| `sim_swap` | New device, 1-5 transfers to new recipients (40%: all to one account), cash 1-6 h later, 60% in another city | train, val, test_seen |
+| `sim_swap` | New device, 1-5 transfers to new recipients (40%: all to one account), 30% right after the salary came in, cash 1-6 h later, 60% in another city | train, val, test_seen |
 | `loan_in_your_name` | With stolen data the attacker takes a micro-loan in the victim's name (`income`, `microloan`, also labelled as fraud); 5-30 min later 80-100% of it leaves in 1-3 transfers to new recipients, from a new device or the victim's phone via remote access | train, val, test_seen |
 | `slow_drain` | Own device, one transfer a day of a usual size to ONE new recipient, 4-8 days | test_unseen only |
-| `social_engineering` | "Safe account" call: own device, daytime, home city, 1-2 transfers of 50-95% of the balance to one new recipient | test_unseen only |
+| `social_engineering` | The client is talked into paying himself: own device, daytime, home city. Variants: "safe account" call (1-2 transfers of 50-95% of the balance to one new recipient); "take a loan and send it to a safe account" (micro-loan, then sent out within minutes); entrepreneurs: fake supplier details (a usual supplier-size payment to a new account) | test_unseen only |
 | `investment_scam` | Fake trader / pyramid: 4-7 transfers to ONE new recipient every 2-5 days, each 1.5-2.5x bigger than the previous one | test_unseen only |
 
 ## Is the data too easy? (`check_difficulty`, v2)
@@ -85,10 +85,12 @@ A quick logistic regression on all our features (not one of our 5 models):
 
 | | PR-AUC | recall at FPR 1% |
 | --- | --- | --- |
-| test_seen | 0.887 | 0.95 |
-| test_unseen | 0.088 | 0.15 (slow_drain 0.04, investment_scam 0.19, social_engineering 0.30) |
+| test_seen | 0.907 | 0.96 |
+| test_unseen | 0.088 | 0.14 (slow_drain 0.02, investment_scam 0.14, social_engineering 0.40) |
 
-No single rule catches the known scenarios: "device younger than 1 day" PR-AUC 0.18, "sends > 50% of fresh income" 0.04, "impossible travel" 0.01, "3+ operations in 10 min" 0.02.
+No single rule catches the known scenarios: "device younger than 1 day" PR-AUC 0.18, "sends > 50% of fresh income" 0.07, "impossible travel" 0.01, "3+ operations in 10 min" 0.02.
 In the simple version v1 the same check gave 0.999 on test_seen (every attack came from a brand new device), which is why v2 adds honest look-alikes and masks the attacks.
 
 **Honest loans are a hard case on purpose.** An honest client who spends a fresh loan at once looks like `loan_in_your_name`; the difference is where the money goes (known person, shop) and from which device / network. A linear model cannot combine these: logistic regression wrongly blocks 58% of honest "loan -> known person" transfers, gradient boosting only 17%. Honest "loan -> new person at once" stays hard for every model (in real life the bank would call the client).
+
+**A hidden scheme that the models still catch.** The "take a loan and send it to a safe account" variant of `social_engineering` is never in training, yet models catch 92-100% of it: they learned "a fresh loan goes to a new person" from `loan_in_your_name` and transfer it, even though here the client uses his own phone. The plain "safe account" variant stays hard (logreg 21%, boosting 51%).
