@@ -1,0 +1,56 @@
+# Data design (owner: Andrey)
+
+Why the data looks the way it does, where the fraud scenarios come from, and how we checked that the data is not too easy. Implementation: `simulator/`, numbers: `simulator/README.md`.
+
+## Principle
+
+Every signal that gives fraud away must sometimes appear in honest behavior, and fraudsters must sometimes hide it. Otherwise a model only learns one flag (e.g. "new device") and every model scores about 0.99, which is the main risk named in the project plan.
+
+The simple version v1 had exactly this problem: every attack came from a brand new device, and a logistic regression on our features got PR-AUC 0.999 on `test_seen`. Removing the device features dropped it to 0.94; removing device + velocity features to 0.76. So v2 adds honest look-alikes for these signals and masks the attacks.
+
+## Fraud scenarios and sources
+
+| Scenario | Real-world basis | Source |
+| --- | --- | --- |
+| `ato_cashout` | Malicious APK files sent through Telegram steal SMS codes and card data; money is moved out, sometimes by buying expensive phones and reselling them. The Central Bank of Uzbekistan reports that almost half of card fraud cases in 2026 involve malware on smartphones | [kun.uz, 2025-11-19](https://kun.uz/en/news/2025/11/19/cybersecurity-experts-warn-of-rising-fraud-linked-to-apk-files-on-telegram), [qalampir.uz, 2025-07-15](https://qalampir.uz/en/news/bank-kartalaridan-k-ariyb-1-mlrd-sum-ugirlagan-zhinoiy-guru%D2%B3-k-ulga-tushdi-121549), [spot.uz, Nukus case](https://www.spot.uz/oz/2026/11/19/nukus-apk/), [softprom, CBU 2026 figures](https://softprom.com/card-money-stolen-via-malicious-apks-what-the-bank-sees-and-when-behavioral-anti-fraud-is-needed), [Infosecurity: SMS stealer, 100k devices in Uzbekistan](https://www.infosecurity-magazine.com/news/android-sms-stealer-100000/) |
+| `card_testing` | Stolen card details are checked with small online payments before a big purchase | common card-not-present fraud pattern |
+| `sim_swap` | The attacker gets the victim's number on a new SIM, receives the SMS codes on his own device | common account takeover pattern |
+| `social_engineering` | Calls "from the bank" / "from the Central Bank" that talk people into acting themselves | [CBU Cardblock analysis](https://cbu.uz/en/press_center/releases/4911207/), [anhor.uz on CBU warning](https://anhor.uz/news/cbank/) |
+| `investment_scam` | Financial pyramids and fake traders; investment scams are a separate type of authorised push payment fraud | [CBU Cardblock analysis (pyramids)](https://cbu.uz/ru/press_center/releases/4911204/), [UK Finance Annual Fraud Report 2023 (APP scam types)](https://www.ukfinance.org.uk/system/files/2023-05/Annual%20Fraud%20Report%202023_0.pdf) |
+| `loan_in_your_name` | Loans taken in a person's name without their knowledge; the Central Bank advises checking for loans and deposits opened in your name | [CBU warning](https://cbu.uz/ru/press_center/news/562943/); the minutes-later cash-out is our own design |
+| `slow_drain` | Small regular transfers below rule thresholds | our own scenario, designed to need the history |
+
+Authorised scams (the client pays himself) are hard for controls built for unauthorised activity: [UK Finance, 2026](https://www.ukfinance.org.uk/news-and-insight/blog/uk-finance-fraud-report-adapting-next-phase-fraud-and-scams). That is why `social_engineering` and `investment_scam` are hidden in `test_unseen`.
+
+## Network and impossible travel
+
+Impossible travel = two operations from places too far apart for the time between them. It is a known risk signal, but VPNs and proxies also cause it, so it is not proof on its own ([Persona](https://withpersona.com/identity-glossary/impossible-travel), [Transmit Security](https://transmitsecurity.com/glossary/ip-intelligence), [WorkOS](https://workos.com/blog/impossible-trave)). In our data:
+
+- the attacker in `ato_cashout` often connects through a VPN or a datacenter abroad, sometimes minutes after the user's own operation in Uzbekistan;
+- 25% of honest users use a VPN for part of their app operations (`normal_anomaly = vpn`), which gives honest impossible travel from the same device;
+- honest trips abroad give a new country at a normal speed.
+
+## Honest look-alikes
+
+| Fraud signal | Honest look-alike |
+| --- | --- |
+| New device | new phone (35% of users), tablet / web login, friend's phone |
+| New device + new recipient | friend's phone used to pay a seller |
+| Several operations within minutes | shopping sessions, paying friends back, game / subscription payments |
+| Big share of the balance to a new person | rent deposit or a private purchase |
+| Foreign IP, impossible travel | VPN users |
+| New country | trips abroad |
+| Night | night owls, night transfer to a relative |
+| Big money in, then out | the client takes a micro-loan himself and spends it, often within minutes: sends it to family or pays in a shop (`own_loan`) |
+
+## Check (`python -m simulator.check_difficulty --version v2`)
+
+Logistic regression on all features: PR-AUC 0.887 on `test_seen`, 0.088 on `test_unseen`. No single rule catches the known scenarios ("device younger than 1 day": PR-AUC 0.18). Details in `simulator/README.md`.
+
+## Limitations (for the Challenges slide)
+
+- Honest client who sends a fresh loan to a new person at once is almost indistinguishable from `loan_in_your_name` done through remote access. Linear models also mix up "loan -> known person" with fraud; non-linear ones separate it much better.
+
+- Synthetic data: models may learn our generator. Mitigation: honest look-alikes, masking, scenarios hidden from training, per-user variation.
+- Amounts and frequencies are plausible guesses, not fitted to real bank data. Next step: compare with PaySim / Kaggle Credit Card Fraud (EDA).
+- The phone call in `social_engineering` and the persuasion in `investment_scam` are not in the data, only their result.

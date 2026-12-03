@@ -6,6 +6,7 @@ import pytest
 from simulator.generate import CONTRACT_COLUMNS, generate, load_config
 
 TXN_TYPES = {"card_payment", "p2p_transfer", "cash_withdrawal", "income"}
+NETWORKS = {"mobile", "home_wifi", "public_wifi", "vpn", "datacenter", "none"}
 
 
 def small_config(**changes):
@@ -90,3 +91,16 @@ def test_flag_turns_off_normal_anomalies_only(data):
     # the same attacks happen with and without anomalies
     attacks = lambda d: set(d.loc[d["is_fraud"] == 1, "attack_id"])
     assert attacks(df) == attacks(df_off)
+
+
+def test_network_values(data):
+    df, _, _ = data
+    assert set(df["network"]) <= NETWORKS
+    assert (df.loc[df["txn_type"].isin(["income", "cash_withdrawal"]), "network"] == "none").all()
+    assert (df.loc[df["txn_type"] == "p2p_transfer", "network"] != "none").all()
+
+
+def test_every_city_is_known(data):
+    from simulator.geo import CITY_INFO
+    df, _, _ = data
+    assert set(df["city"]) <= set(CITY_INFO)

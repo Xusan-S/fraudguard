@@ -1,7 +1,9 @@
-"""Users: persona, home city, devices, usual merchants and usual recipients."""
+"""Users: persona, home city, devices, usual merchants, usual recipients and network habits."""
 from dataclasses import dataclass, field
 
 import numpy as np
+
+from simulator.geo import VPN_EXITS
 
 MERCHANTS_PER_CATEGORY = 40  # size of the merchant pool in each category
 
@@ -13,10 +15,16 @@ class User:
     persona: str
     home_city: str
     start_balance: float
+    activity: float = 1.0      # this user does x times more operations than the persona median
+    spend: float = 1.0         # and pays x times more per operation (income scales too)
+    night_owl: bool = False    # active until 02:00
     devices: list = field(default_factory=list)      # 1-2 own devices, devices[0] is the main one
     merchants: dict = field(default_factory=dict)    # category -> usual merchant ids
     recipients: list = field(default_factory=list)   # usual p2p recipients (friends, family)
-    phone_change: tuple = None                       # (time, new_device) if the user buys a new phone
+    net_probs: tuple = (0.6, 0.35, 0.05)             # mobile, home_wifi, public_wifi
+    vpn_share: float = 0.0     # share of app operations made through a VPN (0 = no VPN)
+    vpn_city: str = "Frankfurt"
+    phone_change: tuple = None  # (time, new_device) if the user buys a new phone
     n_devices_made: int = 0
 
     def new_device(self):
@@ -53,10 +61,14 @@ def make_user(idx, persona_name, persona, cfg, rng):
     cities = list(cfg["cities"])
     probs = np.array(list(cfg["cities"].values()), dtype=float)
     home = str(cities[rng.choice(len(cities), p=probs / probs.sum())])
+    var = cfg["user_variation"]
 
     lo, hi = persona["start_balance"]
     user = User(idx=idx, user_id=f"u{idx:05d}", persona=persona_name, home_city=home,
                 start_balance=float(round(rng.uniform(lo, hi), -2)))
+    user.activity = float(np.exp(var["activity_sigma"] * rng.standard_normal()))
+    user.spend = float(np.exp(var["spend_sigma"] * rng.standard_normal()))
+    user.night_owl = bool(rng.random() < persona.get("night_owl_share", 0.0))
 
     n_devices = 1 if rng.random() < 0.6 else 2
     user.devices = [user.new_device() for _ in range(n_devices)]
@@ -68,4 +80,12 @@ def make_user(idx, persona_name, persona, cfg, rng):
 
     lo, hi = persona["n_regular_recipients"]
     user.recipients = [new_recipient(rng) for _ in range(int(rng.integers(lo, hi + 1)))]
+
+    # Network habits: some people live on mobile data, some on home Wi-Fi
+    user.net_probs = tuple(rng.dirichlet([6, 3.5, 0.5]))
+    # VPN users: draw the numbers always, so turning anomalies off changes nothing else
+    is_vpn_user = rng.random() < cfg["normal_anomaly_probs"]["vpn"]
+    vpn_share, vpn_city = float(rng.uniform(0.1, 0.4)), str(VPN_EXITS[int(rng.integers(len(VPN_EXITS)))])
+    if cfg["normal_anomalies"] and is_vpn_user:
+        user.vpn_share, user.vpn_city = vpn_share, vpn_city
     return user

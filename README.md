@@ -29,7 +29,8 @@ python -m pytest
 ## Data
 
 ```bash
-python -m simulator.generate          # writes data/v1/transactions.parquet and splits.json
+python -m simulator.generate          # writes data/v2/transactions.parquet and splits.json
+python -m features.build              # writes data/v2/features.parquet
 ```
 
 Data is not committed: everyone generates the same data with this command. Columns and options: `simulator/README.md`.

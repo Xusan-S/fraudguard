@@ -8,13 +8,28 @@ import numpy as np
 DAY = 24 * 60 * 60  # seconds in a day
 HOUR = 60 * 60
 
+# Card payments in these categories are made online / in an app, so they have a network.
+# Other categories are paid at a card terminal (network "none").
+ONLINE_CATEGORIES = {"online_shop", "utilities", "taxi", "games"}
+APP = "app"  # placeholder: the user's usual network is filled in later by assign_networks()
+
+
+def default_network(txn_type, category):
+    if txn_type == "p2p_transfer":
+        return APP
+    if txn_type == "card_payment" and category in ONLINE_CATEGORIES:
+        return APP
+    return "none"
+
 
 def make_event(t, txn_type, device, city, amount=None, frac=None, category="none",
-               recipient="none", scenario="none", attack_id=-1, anomaly="none"):
+               recipient="none", scenario="none", attack_id=-1, anomaly="none",
+               network=None, cap_frac=None):
     """Either `amount` (fixed money) or `frac` (this share of the balance at that moment).
 
     Fraud uses `frac` because "almost the whole balance" depends on what is on the account
-    when the attack happens. The real amount is computed later, in generate.apply_balance().
+    when the attack happens. `cap_frac` = fixed amount, but never more than this share of
+    the balance. The real amount is computed later, in generate.apply_balance().
     """
     return {
         "t": int(t),
@@ -23,8 +38,10 @@ def make_event(t, txn_type, device, city, amount=None, frac=None, category="none
         "recipient_id": recipient,
         "device_id": device,
         "city": city,
+        "network": network if network is not None else default_network(txn_type, category),
         "amount": amount,
         "frac": frac,
+        "cap_frac": cap_frac,
         "is_fraud": int(scenario != "none"),
         "fraud_scenario": scenario,
         "attack_id": attack_id,
@@ -49,7 +66,10 @@ def lognormal(rng, median, sigma, n=None):
     return median * np.exp(sigma * rng.standard_normal(n))
 
 
+def pick(rng, options):
+    return options[int(rng.integers(len(options)))]
+
+
 def other_city(rng, cities, home):
     """A random city that is not the user's home city."""
-    options = [c for c in cities if c != home]
-    return str(options[rng.integers(len(options))])
+    return str(pick(rng, [c for c in cities if c != home]))

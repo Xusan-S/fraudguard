@@ -16,14 +16,14 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from simulator.normal import add_normal_anomalies, normal_events
+from simulator.normal import add_normal_anomalies, assign_networks, normal_events
 from simulator.scenarios import SCENARIOS
 from simulator.users import make_user
 
 # Contract 1 from the technical plan, in this order
 CONTRACT_COLUMNS = [
     "txn_id", "user_id", "timestamp", "amount", "txn_type", "merchant_category", "recipient_id",
-    "device_id", "city", "balance_after", "is_fraud", "fraud_scenario", "attack_id",
+    "device_id", "city", "network", "balance_after", "is_fraud", "fraud_scenario", "attack_id",
 ]
 # Extra label column (like is_fraud: NEVER use it as a feature). Needed for "FPR on normal anomalies".
 EXTRA_COLUMNS = ["normal_anomaly"]
@@ -69,10 +69,12 @@ def apply_balance(user, events):
                 amount = np.floor(e["frac"] * balance / 100) * 100
             else:
                 amount = round(e["amount"] / 100) * 100
+                if e["cap_frac"] is not None:  # e.g. investment scam: never more than 90% of the balance
+                    amount = min(amount, np.floor(e["cap_frac"] * balance / 100) * 100)
             if amount < MIN_AMOUNT or amount > balance:
                 continue
             balance -= amount
-        row = {k: v for k, v in e.items() if k != "frac"}
+        row = {k: v for k, v in e.items() if k not in ("frac", "cap_frac")}
         row["amount"] = float(amount)
         row["balance_after"] = float(balance)
         row["user_id"] = user.user_id
@@ -84,6 +86,7 @@ def simulate_user(idx, split, cfg):
     rng_user = np.random.default_rng([cfg["seed"], idx, 0])
     rng_anomaly = np.random.default_rng([cfg["seed"], idx, 1])
     rng_fraud = np.random.default_rng([cfg["seed"], idx, 2])
+    rng_network = np.random.default_rng([cfg["seed"], idx, 3])
 
     names = list(cfg["personas"])
     shares = np.array([cfg["personas"][n]["share"] for n in names], dtype=float)
@@ -99,8 +102,10 @@ def simulate_user(idx, split, cfg):
     if rng_fraud.random() < fraud["attacked_user_share"]:
         pool = fraud["unseen_scenarios"] if split == "test_unseen" else fraud["seen_scenarios"]
         name = pool[rng_fraud.integers(len(pool))]
-        events += SCENARIOS[name](user, persona, fraud["scenarios"][name], cfg, rng_fraud, attack_id=idx + 1)
+        events += SCENARIOS[name](user, persona, fraud["scenarios"][name], cfg, rng_fraud,
+                                  attack_id=idx + 1, events=events)
 
+    assign_networks(events, user, cfg, rng_network)
     return user, apply_balance(user, events)
 
 
