@@ -1,0 +1,9 @@
+torch
+numpy
+pandas
+pyarrow
+scikit-learn
+matplotlib
+fastapi
+uvicorn
+pytest
