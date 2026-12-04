@@ -34,3 +34,14 @@ def test_window_keeps_only_last_operations():
     x, mask, y, ids = build_sequences(make_df(), ["amount_feat"], seq_len=2)
     row = list(ids).index("a3")
     assert x[row, :, 0].tolist() == [2.0, 3.0]
+
+
+def test_income_stays_in_history_but_is_not_scored():
+    df = make_df()
+    df["txn_type"] = ["p2p_transfer", "income", "p2p_transfer", "p2p_transfer", "p2p_transfer"]
+    x, mask, y, ids = build_sequences(
+        df, ["amount_feat"], seq_len=4, score_mask=lambda d: d["txn_type"] != "income"
+    )
+    assert "a2" not in list(ids)                                # income gets no sequence
+    row = list(ids).index("a3")
+    assert x[row, :, 0].tolist() == [1.0, 2.0, 3.0, 0.0]        # but it is in a3's history

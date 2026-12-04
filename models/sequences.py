@@ -24,9 +24,11 @@ def fit_scaler(train_df, feature_cols):
     return mean, std
 
 
-def build_sequences(df, feature_cols, seq_len=20, mean=None, std=None):
+def build_sequences(df, feature_cols, seq_len=20, mean=None, std=None, score_mask=None):
     """
     df: one row per transaction with txn_id, user_id, timestamp, is_fraud and feature_cols.
+    score_mask: optional function df -> boolean Series. Only those rows get a sequence
+        (e.g. outgoing operations), but ALL rows stay in the history (e.g. income).
     Returns x (n, seq_len, n_features), mask (n, seq_len), y (n,), txn_ids (n,).
     """
     df = df.sort_values(["user_id", "timestamp"]).reset_index(drop=True)
@@ -35,16 +37,20 @@ def build_sequences(df, feature_cols, seq_len=20, mean=None, std=None):
         feats = (feats - mean[feature_cols]) / std[feature_cols]
     values = feats.to_numpy(dtype=np.float32)
 
-    n, n_features = values.shape
+    # Rows that get a sequence (all rows by default)
+    rows = np.arange(len(df)) if score_mask is None else np.flatnonzero(score_mask(df).to_numpy())
+
+    n, n_features = len(rows), values.shape[1]
     x = np.zeros((n, seq_len, n_features), dtype=np.float32)
     mask = np.zeros((n, seq_len), dtype=np.float32)
 
     # After sorting, each user's rows are consecutive. pos = index of the row inside its user.
     pos = df.groupby("user_id", sort=False).cumcount().to_numpy()
-    for i in range(n):
+    for j, i in enumerate(rows):
         k = min(pos[i] + 1, seq_len)           # how many real operations fit in the window
-        x[i, :k] = values[i - k + 1 : i + 1]   # oldest ... current, in time order
-        mask[i, :k] = 1.0
+        x[j, :k] = values[i - k + 1 : i + 1]   # oldest ... current, in time order
+        mask[j, :k] = 1.0
 
-    y = df["is_fraud"].to_numpy(dtype=np.float32)
-    return torch.from_numpy(x), torch.from_numpy(mask), torch.from_numpy(y), df["txn_id"].to_numpy()
+    y = df["is_fraud"].to_numpy(dtype=np.float32)[rows]
+    txn_ids = df["txn_id"].to_numpy()[rows]
+    return torch.from_numpy(x), torch.from_numpy(mask), torch.from_numpy(y), txn_ids
