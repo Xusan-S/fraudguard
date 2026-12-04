@@ -31,3 +31,18 @@ Labels (`LABEL_COLUMNS` in `simulator/generate.py`) never get in: the state only
 - **No leak:** features of an operation are the same with the full history and with the history cut right after it.
 - **App = training:** `compute_features` gives exactly what `build_features` gave.
 - No label columns, no NaN / inf, small examples checked by hand.
+
+## Explanations: `explain(history, txn)` (`features/explain.py`)
+
+Up to 3 short reasons why an operation is unusual for this client, for the app (contract 5):
+
+```python
+from features.explain import explain
+explain(history, txn)   # ["operation from a new device", "5 new recipients in the last 24 hours", ...]; [] if nothing stands out
+```
+
+`SIGNALS` in `features/explain.py` is one list of signals (new device, burst of operations, big share of the balance,
+impossible travel, server / VPN, money sent right after it came in, ...). Each has a strength 0..1 computed from the
+features, a weight and a phrase. The **same list** is the rules baseline (`models/rules.py`), so an explanation always
+names what the rules looked at. It explains what is unusual compared with the client's own past, not why the GRU
+gave its score. `tests/test_rules.py` checks, for example, that card testing is explained by the burst of payments.
