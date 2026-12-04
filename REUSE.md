@@ -8,3 +8,4 @@ Everything we did not write ourselves is listed here, with a link and what it wa
 | scikit-learn | Logistic regression and decision tree (comparison models) | https://scikit-learn.org |
 | scikit-learn `average_precision_score` | PR-AUC in `evaluation/evaluate.py`; threshold at 1% FPR, recall, FPR, attacks caught and money lost are our own code | https://scikit-learn.org |
 | Claude (Anthropic), AI assistant | Helped write `evaluation/evaluate.py`, `tests/test_evaluate.py`, `tests/fake_data.py`; code reviewed and explained by Aleksandrina | https://claude.ai |
+| PyYAML | Reading `configs/*.yaml` | https://pyyaml.org |

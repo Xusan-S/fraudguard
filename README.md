@@ -25,3 +25,12 @@ python -m pytest
 | `artifacts/` | Saved trained models loaded by the app | All |
 | `experiments/log.csv` | One row per experiment run | All |
 | `docs/` | Project plans | Xusan |
+
+## Data
+
+```bash
+python -m simulator.generate          # writes data/v2/transactions.parquet and splits.json
+python -m features.build              # writes data/v2/features.parquet
+```
+
+Data is not committed: everyone generates the same data with this command. Columns and options: `simulator/README.md`.

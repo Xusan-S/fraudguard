@@ -1,0 +1,179 @@
+# Simulator config. Same config + same seed = the same data on every laptop.
+# Run: python -m simulator.generate
+
+version: v2            # output goes to data/<version>/  (v1 = simple version, v2 = final)
+seed: 42
+n_users: 3000
+days: 90
+start_date: "2026-09-01"
+warmup_days: 30        # first 30 days of every user: no fraud, no normal anomalies (this builds the "normal")
+
+splits:                # by users, not by operations
+  train: 0.60
+  val: 0.15
+  test_seen: 0.15
+  test_unseen: 0.10
+
+cities:                # probability of being the home city (foreign cities: simulator/geo.py)
+  Tashkent: 0.50
+  Samarkand: 0.10
+  Bukhara: 0.08
+  Namangan: 0.08
+  Andijan: 0.08
+  Fergana: 0.08
+  Nukus: 0.08
+
+user_variation:        # every user differs from the persona median: x exp(sigma * N(0,1))
+  activity_sigma: 0.35 # how many operations
+  spend_sigma: 0.35    # how much per operation (income too)
+
+honest_noise:          # ordinary behavior that looks like fraud velocity
+  shopping_sessions_per_week: 0.6   # 3-6 purchases within 20-40 min
+  p2p_bursts_per_month: 0.8         # 2-4 transfers within 15 min (paying friends back), 30% to new people
+
+# Amounts are in UZS. payments / p2p / cash: [operations per day, median amount, sigma].
+# Amounts are lognormal around the median; sigma = how spread out they are.
+personas:
+  student:
+    share: 0.30
+    active_hours: [[10, 24]]                  # day and evening
+    night_owl_share: 0.3                      # also active 00-02
+    start_balance: [100000, 800000]
+    n_regular_recipients: [3, 6]
+    income:
+      - {kind: stipend, days_of_month: [25], median: 600000, sigma: 0.1}
+      - {kind: family_transfer, days_of_month: [1, 15], median: 900000, sigma: 0.3}
+    payments:
+      cafe: [0.7, 35000, 0.5]
+      taxi: [0.5, 20000, 0.4]
+      online_shop: [0.12, 120000, 0.7]
+    p2p: [0.25, 50000, 0.6]                   # friends
+    cash: [0.03, 150000, 0.4]
+
+  office_worker:
+    share: 0.35
+    active_hours: [[7, 9], [12, 14], [18, 23]] # morning, lunch, evening
+    start_balance: [1000000, 6000000]
+    n_regular_recipients: [2, 5]
+    income:
+      - {kind: salary, days_of_month: [5, 20], median: 4000000, sigma: 0.05}
+    payments:
+      groceries: [0.6, 120000, 0.5]
+      utilities: [0.035, 400000, 0.3]
+      taxi: [0.5, 25000, 0.4]
+      cafe: [0.3, 50000, 0.5]
+      online_shop: [0.1, 200000, 0.7]
+    p2p: [0.15, 400000, 0.5]                  # family
+    cash: [0.04, 400000, 0.4]
+
+  pensioner:
+    share: 0.20
+    active_hours: [[8, 19]]                   # day
+    start_balance: [300000, 3000000]
+    n_regular_recipients: [1, 3]
+    income:
+      - {kind: pension, days_of_month: [10], median: 2500000, sigma: 0.05}
+    payments:
+      groceries: [0.6, 55000, 0.5]
+      pharmacy: [0.25, 45000, 0.5]
+      utilities: [0.035, 300000, 0.3]
+    p2p: [0.05, 200000, 0.5]
+    cash: [0.05, 300000, 0.3]
+
+  entrepreneur:
+    share: 0.15
+    active_hours: [[0, 24]]                   # any time
+    start_balance: [30000000, 80000000]
+    n_regular_recipients: [4, 10]
+    income:
+      - {kind: business, prob_per_day: 0.08, median: 30000000, sigma: 0.6}
+    payments:
+      wholesale: [0.2, 4000000, 0.6]
+      groceries: [0.4, 200000, 0.5]
+      restaurant: [0.3, 250000, 0.5]
+      taxi: [0.5, 40000, 0.4]
+      online_shop: [0.2, 500000, 0.7]
+    p2p: [0.35, 2500000, 0.7]                 # suppliers, partners
+    cash: [0.05, 2000000, 0.5]
+
+# Honest clients who sometimes look suspicious. E2 experiment: set to false.
+normal_anomalies: true
+normal_anomaly_probs:      # chance that a user has this once after warmup (vpn: is a VPN user)
+  travel: 0.25             # 2-4 days in another city of Uzbekistan
+  travel_abroad: 0.06      # 3-7 days in Istanbul / Dubai / Moscow / Almaty
+  big_purchase: 0.25       # 30-70% of the balance on electronics
+  large_new_recipient: 0.12  # 20-50% of the balance to a new person (rent deposit, ...)
+  night_transfer: 0.20     # transfer to a known recipient at 00-05
+  new_merchant: 0.30       # first payment to a merchant never used before
+  small_online_burst: 0.10 # 3-6 small game / subscription payments within minutes
+  borrowed_device: 0.10    # one transfer from a friend's phone (half of them to a new person)
+  second_device: 0.15      # tablet / web login, used sometimes
+  new_device: 0.35         # new phone for good
+  own_loan: 0.08           # takes a micro-loan himself: sends it to family / pays in a shop, often within minutes
+  vpn: 0.25                # 10-40% of app operations through a VPN (city = VPN exit abroad)
+
+fraud:
+  attacked_user_share: 0.35                             # each attacked user gets exactly one attack
+  seen_scenarios: [ato_cashout, card_testing, sim_swap, loan_in_your_name]  # train, val, test_seen
+  unseen_scenarios: [slow_drain, social_engineering, investment_scam]  # only test_unseen
+  persona_weights:          # relative chance of each scheme for an attacked user of this persona (default 1)
+    student: {ato_cashout: 1.5, card_testing: 1.5, sim_swap: 0.8, loan_in_your_name: 1.0,
+              slow_drain: 1.0, social_engineering: 0.6, investment_scam: 1.2}
+    office_worker: {ato_cashout: 1.0, card_testing: 1.0, sim_swap: 1.0, loan_in_your_name: 1.2,
+                    slow_drain: 1.0, social_engineering: 1.0, investment_scam: 1.0}
+    pensioner: {ato_cashout: 0.7, card_testing: 0.5, sim_swap: 1.0, loan_in_your_name: 1.3,
+                slow_drain: 0.8, social_engineering: 3.0, investment_scam: 0.8}
+    entrepreneur: {ato_cashout: 1.0, card_testing: 0.7, sim_swap: 1.2, loan_in_your_name: 0.8,
+                   slow_drain: 0.6, social_engineering: 1.5, investment_scam: 2.0}
+  scenarios:
+    ato_cashout:            # account takeover (e.g. APK trojan from Telegram stole SMS codes)
+      method_probs: {new_device: 0.4, remote_access: 0.4, sleeper: 0.2}
+      network_probs: {vpn: 0.4, datacenter: 0.3, mobile: 0.3}
+      timing_probs: {after_income: 0.3, after_user_op: 0.3, random: 0.4}  # after salary / 10-40 min after the user's own operation (impossible travel)
+      night_prob: 0.45            # masking: not always at night
+      phone_cashout_prob: 0.2     # buys an expensive phone online instead of transfers
+      n_recipients: [1, 3]
+      balance_frac: [0.5, 0.98]   # masking: not always the whole balance
+      window_min: 60
+      slow_prob: 0.3              # spread over 2-3 hours
+    card_testing:           # small test payments in unknown online shops, then a big purchase
+      network_probs: {datacenter: 0.25, vpn: 0.25, mobile: 0.5}
+      n_tests: [2, 10]
+      test_amount: [3000, 50000]
+      window_min: 10
+      slow_prob: 0.5              # tests spread over 30-120 min
+      late_big_prob: 0.3          # big purchase 1-6 h later
+      big_balance_frac: [0.4, 0.9]
+    sim_swap:               # new SIM -> new device, fast p2p transfers, cash
+      vpn_prob: 0.2
+      after_income_prob: 0.3      # right after the salary / pension came in
+      n_transfers: [1, 5]
+      one_mule_prob: 0.4
+      window_min: 30
+      slow_prob: 0.3
+      balance_frac: [0.3, 0.9]
+      cash_delay_hours: [1, 6]
+      cash_balance_frac: [0.7, 1.0]
+      cash_other_city_prob: 0.6
+    slow_drain:             # old device, one small transfer a day to one new recipient
+      n_days: [4, 8]
+      amount_x_p2p_median: [0.6, 1.4]
+    social_engineering:     # the client is talked into sending money himself, own device, daytime
+      variant_probs: {safe_account: 0.6, loan: 0.4}
+      variant_probs_entrepreneur: {safe_account: 0.3, loan: 0.2, invoice: 0.5}
+      n_transfers: [1, 2]
+      balance_frac: [0.5, 0.95]
+      hours: [10, 18]
+      loan_median: 5000000
+      invoice_x_p2p_median: [0.8, 2.0]   # a usual supplier-size payment
+    loan_in_your_name:      # micro-loan taken with stolen data, then sent out within minutes
+      loan_median: 5000000
+      remote_access_prob: 0.3
+      network_probs: {vpn: 0.35, datacenter: 0.25, mobile: 0.4}
+      n_transfers: [1, 3]
+      loan_share_out: [0.8, 1.0]
+    investment_scam:        # fake trader / pyramid: growing transfers to one new recipient
+      n_transfers: [4, 7]
+      gap_days: [2, 5]
+      first_x_p2p_median: [1.0, 3.0]
+      growth: [1.5, 2.5]
