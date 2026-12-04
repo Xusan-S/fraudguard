@@ -44,6 +44,7 @@ Impossible travel = two operations from places too far apart for the time betwee
 | Several operations within minutes | shopping sessions, paying friends back, game / subscription payments |
 | Big share of the balance to a new person | rent deposit or a private purchase |
 | Foreign IP, impossible travel | VPN users |
+| Datacenter IP | corporate proxy / cloud VPN users (`corporate_proxy`) |
 | New country | trips abroad |
 | Night | night owls, night transfer to a relative |
 | Big money in, then out | the client takes a micro-loan himself and spends it, often within minutes: sends it to family or pays in a shop (`own_loan`) |

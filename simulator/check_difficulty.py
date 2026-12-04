@@ -24,6 +24,7 @@ SINGLE_RULES = {
     "new p2p recipient": lambda d: d["p2p_recipient_is_new"].astype(float),
     "> 50% of the balance": lambda d: (d["share_of_balance"] > 0.5).astype(float),
     "sends > 50% of fresh income": lambda d: (d["amount_vs_income_24h"] > 0.5).astype(float),
+    "datacenter network": lambda d: d["net_datacenter"].astype(float),
 }
 
 

@@ -111,6 +111,7 @@ normal_anomaly_probs:      # chance that a user has this once after warmup (vpn:
   new_device: 0.35         # new phone for good
   own_loan: 0.08           # takes a micro-loan himself: sends it to family / pays in a shop, often within minutes
   vpn: 0.25                # 10-40% of app operations through a VPN (city = VPN exit abroad)
+  corporate_proxy: 0.03    # 20-60% of app operations through a corporate proxy / cloud VPN (network = datacenter)
 
 fraud:
   attacked_user_share: 0.35                             # each attacked user gets exactly one attack

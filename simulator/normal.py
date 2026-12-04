@@ -295,6 +295,8 @@ def assign_networks(events, user, cfg, rng):
     VPN users send part of their app operations through a VPN: the bank then sees the
     operation in the VPN's city (e.g. Frankfurt) minutes after one in Tashkent. That is an
     honest "impossible travel", marked as normal_anomaly = "vpn".
+    Corporate proxy users send part of their app operations from a datacenter IP
+    (normal_anomaly = "corporate_proxy"), so a datacenter network is not proof of fraud.
     """
     warmup_end = cfg["warmup_days"] * DAY
     for e in events:
@@ -308,4 +310,9 @@ def assign_networks(events, user, cfg, rng):
             e["network"] = "vpn"
             e["city"] = user.vpn_city
             e["normal_anomaly"] = "vpn"
+        elif (rng.random() < user.proxy_share and not e["is_fraud"]
+              and e["normal_anomaly"] == "none" and e["t"] >= warmup_end):
+            e["network"] = "datacenter"  # corporate proxy / cloud VPN: honest datacenter IP
+            e["city"] = user.proxy_city
+            e["normal_anomaly"] = "corporate_proxy"
     return events
