@@ -104,3 +104,14 @@ def test_every_city_is_known(data):
     from simulator.geo import CITY_INFO
     df, _, _ = data
     assert set(df["city"]) <= set(CITY_INFO)
+
+
+def test_datacenter_is_not_only_fraud():
+    """Honest users must sometimes come from a datacenter too, otherwise net_datacenter = fraud."""
+    cfg = small_config()
+    cfg["normal_anomaly_probs"]["corporate_proxy"] = 0.5  # many proxy users so the check is stable
+    df, _, _ = generate(cfg)
+    dc = df[df["network"] == "datacenter"]
+    honest = dc[dc["is_fraud"] == 0]
+    assert len(honest) > 0
+    assert (honest["normal_anomaly"] == "corporate_proxy").all()

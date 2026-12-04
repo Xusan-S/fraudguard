@@ -55,6 +55,7 @@ Design, scenario sources and reasoning: `docs/data_design.md`.
 | `travel` | 2-4 days in another city of Uzbekistan | new city |
 | `travel_abroad` | 3-7 days in Istanbul / Dubai / Moscow / Almaty | new country |
 | `vpn` | 25% of users send 10-40% of app operations through a VPN: the bank sees Frankfurt minutes after Tashkent | impossible travel, new network |
+| `corporate_proxy` | 3% of users send 20-60% of app operations through a corporate proxy / cloud VPN (Tashkent or abroad) | datacenter IP |
 | `big_purchase` | 30-70% of the balance on electronics | big share of balance |
 | `large_new_recipient` | 20-50% of the balance to a new person (rent deposit, ...) | social engineering |
 | `night_transfer` | transfer to a known person at 00-05 | night |
