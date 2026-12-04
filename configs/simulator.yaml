@@ -47,6 +47,7 @@ personas:
       cafe: [0.7, 35000, 0.5]
       taxi: [0.5, 20000, 0.4]
       online_shop: [0.12, 120000, 0.7]
+      electronics: [0.02, 300000, 0.8]        # accessories, gadgets: half online
     p2p: [0.25, 50000, 0.6]                   # friends
     cash: [0.03, 150000, 0.4]
 
@@ -63,6 +64,7 @@ personas:
       taxi: [0.5, 25000, 0.4]
       cafe: [0.3, 50000, 0.5]
       online_shop: [0.1, 200000, 0.7]
+      electronics: [0.02, 500000, 0.8]
     p2p: [0.15, 400000, 0.5]                  # family
     cash: [0.04, 400000, 0.4]
 
@@ -93,6 +95,7 @@ personas:
       restaurant: [0.3, 250000, 0.5]
       taxi: [0.5, 40000, 0.4]
       online_shop: [0.2, 500000, 0.7]
+      electronics: [0.03, 1500000, 0.8]
     p2p: [0.35, 2500000, 0.7]                 # suppliers, partners
     cash: [0.05, 2000000, 0.5]
 
@@ -111,7 +114,7 @@ normal_anomaly_probs:      # chance that a user has this once after warmup (vpn:
   new_device: 0.35         # new phone for good
   own_loan: 0.08           # takes a micro-loan himself: sends it to family / pays in a shop, often within minutes
   vpn: 0.25                # 10-40% of app operations through a VPN (city = VPN exit abroad)
-  corporate_proxy: 0.03    # 20-60% of app operations through a corporate proxy / cloud VPN (network = datacenter)
+  corporate_proxy: 0.06    # 20-60% of app operations through a corporate proxy / cloud VPN (network = datacenter)
 
 fraud:
   attacked_user_share: 0.35                             # each attacked user gets exactly one attack

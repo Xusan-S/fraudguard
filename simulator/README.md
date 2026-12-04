@@ -7,7 +7,7 @@ python -m simulator.generate                        # final data -> data/v2/  (~
 python -m simulator.generate --n-users 200          # small data to test your code quickly
 python -m simulator.generate --no-normal-anomalies --version v2_no_anomalies   # E2
 python -m features.build --version v2               # features for that data
-python -m simulator.check_difficulty --version v2   # is the data too easy?
+python -m simulator.check_difficulty --version v2   # is the data too easy? (+ --boosting, + leak scan)
 ```
 
 All parameters and the seed are in `configs/simulator.yaml`. The same config gives the same data on every laptop.
@@ -53,9 +53,9 @@ Design, scenario sources and reasoning: `docs/data_design.md`.
 | Type | What happens | Looks like |
 | --- | --- | --- |
 | `travel` | 2-4 days in another city of Uzbekistan | new city |
-| `travel_abroad` | 3-7 days in Istanbul / Dubai / Moscow / Almaty | new country |
-| `vpn` | 25% of users send 10-40% of app operations through a VPN: the bank sees Frankfurt minutes after Tashkent | impossible travel, new network |
-| `corporate_proxy` | 3% of users send 20-60% of app operations through a corporate proxy / cloud VPN (Tashkent or abroad) | datacenter IP |
+| `travel_abroad` | 3-7 days in Istanbul / Dubai / Moscow / Almaty / Urumqi | new country |
+| `vpn` | 25% of users send 10-40% of app operations through a VPN (also from a new phone or tablet): the bank sees Frankfurt minutes after Tashkent | impossible travel, new network |
+| `corporate_proxy` | 6% of users send 20-60% of app operations through a corporate proxy / cloud VPN (Tashkent or abroad), also from a new phone or tablet | datacenter IP |
 | `big_purchase` | 30-70% of the balance on electronics | big share of balance |
 | `large_new_recipient` | 20-50% of the balance to a new person (rent deposit, ...) | social engineering |
 | `night_transfer` | transfer to a known person at 00-05 | night |
@@ -82,16 +82,32 @@ Turned off by `normal_anomalies: false` (experiment E2).
 
 ## Is the data too easy? (`check_difficulty`, v2)
 
-A quick logistic regression on all our features (not one of our 5 models):
+All numbers below come from `python -m simulator.check_difficulty --version v2 --boosting` (quick logistic regression and gradient boosting on all our features, not our 5 final models).
 
-| | PR-AUC | recall at FPR 1% |
-| --- | --- | --- |
-| test_seen | 0.907 | 0.96 |
-| test_unseen | 0.088 | 0.14 (slow_drain 0.02, investment_scam 0.14, social_engineering 0.40) |
+| | logreg PR-AUC | boosting PR-AUC | recall at FPR 1% (logreg / boosting) |
+| --- | --- | --- | --- |
+| test_seen | 0.836 | 0.913 | 0.95 / 0.96 |
+| test_unseen | 0.103 | 0.075 | 0.15 / 0.11 (slow_drain 0.01 / 0.01, investment_scam 0.16 / 0.07) |
 
-No single rule catches the known scenarios: "device younger than 1 day" PR-AUC 0.18, "sends > 50% of fresh income" 0.07, "impossible travel" 0.01, "3+ operations in 10 min" 0.02.
-In the simple version v1 the same check gave 0.999 on test_seen (every attack came from a brand new device), which is why v2 adds honest look-alikes and masks the attacks.
+No single rule catches the known scenarios: "device younger than 1 day" PR-AUC 0.18, "datacenter network" 0.05, "sends > 50% of fresh income" 0.07, "impossible travel" 0.01, "3+ operations in 10 min" 0.02.
 
-**Honest loans are a hard case on purpose.** An honest client who spends a fresh loan at once looks like `loan_in_your_name`; the difference is where the money goes (known person, shop) and from which device / network. A linear model cannot combine these: logistic regression wrongly blocks 58% of honest "loan -> known person" transfers, gradient boosting only 17%. Honest "loan -> new person at once" stays hard for every model (in real life the bank would call the client).
+**Leak scan.** The script looks for values of `txn_type`, `merchant_category`, `network`, `city` and binary features (alone, in pairs and in 3-way combinations with the novelty flags) where almost every operation is fraud. Now: no value or pair with >= 80% fraud. The only 3-way combinations with >= 95% fraud are "new device + datacenter / VPN city abroad + new recipient or night", which is simply what an account takeover looks like.
 
-**A hidden scheme that the models still catch.** The "take a loan and send it to a safe account" variant of `social_engineering` is never in training, yet models catch 92-100% of it: they learned "a fresh loan goes to a new person" from `loan_in_your_name` and transfer it, even though here the client uses his own phone. The plain "safe account" variant stays hard (logreg 21%, boosting 51%).
+Leaks found and fixed on the way (each with an honest look-alike, not by weakening the attacks):
+
+| Leak | Fix |
+| --- | --- |
+| `network = datacenter` was 100% fraud (found by Xusan) | honest corporate proxy users (`corporate_proxy`, 6% of users) |
+| electronics bought via VPN / datacenter was 100% fraud | half of honest electronics purchases are online, so VPN / proxy users make them too |
+| new device + VPN / datacenter was ~100% fraud | VPN / proxy users keep it on with a new phone, a tablet or a friend's phone |
+| attacker devices had later numbers in `device_id` | device ids are hashes (not a feature, but would be a shortcut for anyone using ids) |
+| Urumqi was only ever an attacker's server | honest trips to Urumqi (traders buying goods) |
+| 5 "sleeper" operations exactly at the end of warmup | random time after warmup |
+
+The future-leak check was also run on 600 real operations (400 fraud): features with the full history = with the history cut at the operation, and the app (`compute_features`) = training, in every case.
+
+In the simple version v1 the same logreg gave 0.999 on test_seen (every attack came from a brand new device), which is why v2 adds honest look-alikes and masks the attacks.
+
+**Honest loans are a hard case on purpose.** An honest client who spends a fresh loan at once looks like `loan_in_your_name`; the difference is where the money goes (known person, shop) and from which device / network. Logistic regression wrongly blocks 67% of honest "loan -> known person" transfers, gradient boosting 33%. Honest "loan -> new person at once" stays hard for every model (in real life the bank would call the client).
+
+**A hidden scheme that the models still catch.** The "take a loan and send it to a safe account" variant of `social_engineering` is never in training, yet models catch 92-100% of it: they learned "a fresh loan goes to a new person" from `loan_in_your_name` and transfer it, even though here the client uses his own phone. The plain "safe account" call and fake invoices stay hard (logreg 31%, boosting 40%).

@@ -114,4 +114,6 @@ def test_datacenter_is_not_only_fraud():
     dc = df[df["network"] == "datacenter"]
     honest = dc[dc["is_fraud"] == 0]
     assert len(honest) > 0
-    assert (honest["normal_anomaly"] == "corporate_proxy").all()
+    # honest datacenter = proxy users; the first operations from their new phone / tablet keep the device label
+    assert honest["normal_anomaly"].isin(["corporate_proxy", "new_device", "second_device", "borrowed_device"]).all()
+    assert (honest["normal_anomaly"] == "corporate_proxy").mean() > 0.5
