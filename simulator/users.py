@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from simulator.geo import DATACENTERS, VPN_EXITS
+from simulator.geo import VPN_EXITS
 
 MERCHANTS_PER_CATEGORY = 40  # size of the merchant pool in each category
 
@@ -24,8 +24,6 @@ class User:
     net_probs: tuple = (0.6, 0.35, 0.05)             # mobile, home_wifi, public_wifi
     vpn_share: float = 0.0     # share of app operations made through a VPN (0 = no VPN)
     vpn_city: str = "Frankfurt"
-    proxy_share: float = 0.0   # share of app operations through a corporate proxy (network = datacenter)
-    proxy_city: str = "Tashkent"
     phone_change: tuple = None  # (time, new_device) if the user buys a new phone
     n_devices_made: int = 0
 
@@ -90,12 +88,4 @@ def make_user(idx, persona_name, persona, cfg, rng):
     vpn_share, vpn_city = float(rng.uniform(0.1, 0.4)), str(VPN_EXITS[int(rng.integers(len(VPN_EXITS)))])
     if cfg["normal_anomalies"] and is_vpn_user:
         user.vpn_share, user.vpn_city = vpn_share, vpn_city
-    # Corporate proxy / cloud VPN: honest operations from a datacenter IP (office proxy, remote desktop).
-    # Without this, network = datacenter would only ever mean fraud (a free hint for the models).
-    is_proxy_user = rng.random() < cfg["normal_anomaly_probs"].get("corporate_proxy", 0.0)
-    proxy_share = float(rng.uniform(0.2, 0.6))
-    proxy_cities = ["Tashkent"] + DATACENTERS  # local cloud or abroad
-    proxy_city = str(proxy_cities[int(rng.integers(len(proxy_cities)))])
-    if cfg["normal_anomalies"] and is_proxy_user:
-        user.proxy_share, user.proxy_city = proxy_share, proxy_city
     return user

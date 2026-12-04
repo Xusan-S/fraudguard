@@ -4,7 +4,7 @@ import pandas as pd
 
 from simulator.events import (APP, DAY, HOUR, lognormal, make_event, other_city, pick,
                               times_in_windows)
-from simulator.geo import TRAVEL_ABROAD
+from simulator.geo import DATACENTERS, TRAVEL_ABROAD
 from simulator.users import MERCHANTS_PER_CATEGORY, merchant_id, new_merchants, new_recipient
 
 P_USUAL_MERCHANT = 0.9    # 10% of payments go to some other merchant: novelty alone is not fraud
@@ -299,6 +299,17 @@ def assign_networks(events, user, cfg, rng):
     (normal_anomaly = "corporate_proxy"), so a datacenter network is not proof of fraud.
     """
     warmup_end = cfg["warmup_days"] * DAY
+
+    # Corporate proxy / cloud VPN users: honest operations from a datacenter IP (office proxy,
+    # remote desktop). Without them, network = datacenter would only ever mean fraud.
+    # Drawn here, from the network random stream, so no other part of the data moves.
+    is_proxy_user = rng.random() < cfg["normal_anomaly_probs"].get("corporate_proxy", 0.0)
+    proxy_share = float(rng.uniform(0.2, 0.6))
+    proxy_cities = ["Tashkent"] + DATACENTERS  # local cloud or abroad
+    proxy_city = str(proxy_cities[int(rng.integers(len(proxy_cities)))])
+    if not (cfg["normal_anomalies"] and is_proxy_user):
+        proxy_share = 0.0
+
     for e in events:
         if e["network"] != APP:
             continue
@@ -310,9 +321,9 @@ def assign_networks(events, user, cfg, rng):
             e["network"] = "vpn"
             e["city"] = user.vpn_city
             e["normal_anomaly"] = "vpn"
-        elif (rng.random() < user.proxy_share and not e["is_fraud"]
+        elif (rng.random() < proxy_share and not e["is_fraud"]
               and e["normal_anomaly"] == "none" and e["t"] >= warmup_end):
             e["network"] = "datacenter"  # corporate proxy / cloud VPN: honest datacenter IP
-            e["city"] = user.proxy_city
+            e["city"] = proxy_city
             e["normal_anomaly"] = "corporate_proxy"
     return events
