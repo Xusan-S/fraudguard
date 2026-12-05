@@ -6,6 +6,8 @@ Overfit check on fake data (if the model cannot learn 10 examples by heart, ther
 Real training on the simulator data:
     python -m models.train_gru --version v2 --features all   # all 51 features
     python -m models.train_gru --version v2 --features raw   # only facts about each operation (experiment E7)
+    python -m models.train_gru --version v2 --seed 1         # same model, other random start -> gru_s1
+    python -m models.train_gru --version v2 --shuffle-labels # leakage check -> gru_shuffled (val PR-AUC must drop to the fraud share)
 
 Saves:
     artifacts/<name>.pt                                  model + everything the app needs to use it
@@ -130,11 +132,16 @@ def predict(model, x, mask, device, batch_size=2048):
 
 # ------------------------------------------------------------------ real training
 
-def train_real(version, feature_set, seq_len, hidden, epochs, batch_size, lr, patience, device_name):
-    torch.manual_seed(0)
-    np.random.seed(0)
+def train_real(version, feature_set, seq_len, hidden, epochs, batch_size, lr, patience, device_name,
+               seed=0, shuffle_labels=False):
+    torch.manual_seed(seed)
+    np.random.seed(seed)
     device = torch.device(device_name)
     name = "gru" if feature_set == "all" else "gru_raw"
+    if seed != 0:
+        name += f"_s{seed}"          # other runs do not overwrite the main model
+    if shuffle_labels:
+        name += "_shuffled"
 
     print(f"Loading data/{version} ...")
     df, all_cols = load_data(version)
@@ -152,6 +159,11 @@ def train_real(version, feature_set, seq_len, hidden, epochs, batch_size, lr, pa
         print(f"  {split:12s} {len(y):>8,} sequences, fraud share {y.mean().item():.3%}")
 
     x_tr, m_tr, y_tr, _ = data["train"]
+    if shuffle_labels:
+        # Leakage check: labels are shuffled, so there is nothing real to learn.
+        # If val PR-AUC still ends up high, information leaks from somewhere else.
+        y_tr = y_tr[torch.randperm(len(y_tr))]
+        print("LABELS SHUFFLED: val PR-AUC should stay near the fraud share (~0.006)")
     n_pos = y_tr.sum().item()
     pos_weight = torch.tensor((len(y_tr) - n_pos) / n_pos, device=device)
     print(f"pos_weight = {pos_weight.item():.1f} (fraud is rare, so each fraud example counts more)")
@@ -212,7 +224,8 @@ def train_real(version, feature_set, seq_len, hidden, epochs, batch_size, lr, pa
     with open("experiments/log.csv", "a", newline="") as f:
         csv.writer(f).writerow([
             f"{name}-{date.today()}-{int(time.time()) % 100000}", date.today(), "Xusan", name, version, feature_set,
-            f"seq_len={seq_len};hidden={hidden};lr={lr};batch={batch_size}",
+            f"seq_len={seq_len};hidden={hidden};lr={lr};batch={batch_size};seed={seed}"
+            + (";shuffled_labels" if shuffle_labels else ""),
             f"{summary['test_seen'][0]:.4f}", f"{summary['test_unseen'][0]:.4f}",
             f"{summary['test_seen'][1]:.3f}", f"{summary['test_unseen'][1]:.3f}",
             f"best val PR-AUC {best_auc:.4f}"])
@@ -231,12 +244,15 @@ def main():
     p.add_argument("--lr", type=float, default=1e-3)
     p.add_argument("--patience", type=int, default=3)
     p.add_argument("--device", default="cpu", help="cpu or mps (Mac GPU)")
+    p.add_argument("--seed", type=int, default=0, help="random start; seed != 0 saves as <name>_s<seed>")
+    p.add_argument("--shuffle-labels", action="store_true", help="leakage check: train on shuffled labels")
     a = p.parse_args()
 
     if a.overfit:
         overfit_check()
     else:
-        train_real(a.version, a.features, a.seq_len, a.hidden, a.epochs, a.batch_size, a.lr, a.patience, a.device)
+        train_real(a.version, a.features, a.seq_len, a.hidden, a.epochs, a.batch_size, a.lr, a.patience, a.device,
+                   seed=a.seed, shuffle_labels=a.shuffle_labels)
 
 
 if __name__ == "__main__":
