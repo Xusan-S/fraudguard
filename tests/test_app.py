@@ -178,3 +178,39 @@ def test_confirm_makes_the_blocked_operation_once(client):
     assert last["amount"] == blocked["amount"] and last["timestamp"] > pd.Timestamp(blocked["timestamp"])
     again = client.post(f"/api/users/{uid}/confirm").json()  # nothing is waiting any more
     assert again["made"] is None and again["balance"] == pytest.approx(r["balance"])
+
+
+def test_not_me_cancels_and_blocks_the_attackers_device(client):
+    uid = first_user(client)["user_id"]
+    client.post("/api/demo/reset", json={"user_id": uid})
+    before = client.get(f"/api/users/{uid}").json()
+    own = before["devices"][0]["id"]
+    blocked = theft(client, uid).json()
+    assert blocked["decision"] == "blocked" and blocked["new_device"] and blocked["device"] != own
+    r = client.post(f"/api/users/{uid}/not-me").json()
+    assert r["blocked_device"] == blocked["device"] and not r["frozen"]
+    assert r["balance"] == pytest.approx(before["balance"])          # nothing was paid
+    after = client.get(f"/api/users/{uid}").json()
+    assert after["activity"][0]["decision"] == "reported"
+    assert {"id": blocked["device"], "label": "blocked: client reported fraud", "blocked": True} in after["devices"]
+    body = {"user_id": uid, "txn_type": "card_payment", "amount": 1000, "merchant_category": "groceries"}
+    assert client.post("/api/transactions", json={**body, "device": blocked["device"]}).status_code == 403
+    assert client.post("/api/transactions", json={**body, "device": "d_unknown"}).status_code == 404
+    assert client.post("/api/transactions", json={**body, "device": own}).json()["decision"] == "approved"
+    fresh = client.post("/api/transactions", json={**body, "device": "new"}).json()
+    assert fresh.get("device") not in (own, blocked["device"])       # "new" is a fresh device every time
+    client.post(f"/api/users/{uid}/confirm")
+    assert client.post(f"/api/users/{uid}/not-me").status_code == 400  # nothing is waiting
+    client.post("/api/demo/reset", json={"user_id": uid})
+    assert not any(d["blocked"] for d in client.get(f"/api/users/{uid}").json()["devices"])
+
+
+def test_a_device_added_in_the_app_can_be_chosen_again(client):
+    uid = first_user(client)["user_id"]
+    client.post("/api/demo/reset", json={"user_id": uid})
+    body = {"user_id": uid, "txn_type": "card_payment", "amount": 1000, "merchant_category": "groceries"}
+    first = client.post("/api/transactions", json={**body, "device": "new"}).json()
+    client.post(f"/api/users/{uid}/confirm")
+    again = client.post("/api/transactions", json={**body, "device": first["device"]}).json()
+    assert again["device"] == first["device"]
+    assert first["device"] in [d["id"] for d in client.get(f"/api/users/{uid}").json()["devices"]]

@@ -33,6 +33,7 @@ class TxnRequest(BaseModel):
     merchant_category: Optional[str] = None  # card payment
     new_merchant: bool = False
     online: bool = False                     # electronics: bought online (True) or in a shop
+    device: Optional[str] = None             # demo panel: "own", "new" or a device id from the list
     new_device: bool = False                 # demo panel: "log in from a new device"
     city: Optional[str] = None               # demo panel: where the bank sees the operation
     network: Optional[str] = None            # demo panel: mobile, home_wifi, vpn, datacenter, ...
@@ -105,6 +106,7 @@ def create_app(bank=None, registry=None):
                     "merchant_category": r.merchant_category, "recipient_id": r.recipient_id,
                     "city": r.city} for r in past.itertuples()]
         return {**c.summary(), "now": str(c.now), "home_city": c.home_city, "frozen": c.frozen,
+                "devices": c.devices(),
                 "recipients": c.recipients(), "merchants": c.merchants,
                 "history": history, "activity": c.activity[::-1][:HISTORY_ON_PAGE]}
 
@@ -141,11 +143,21 @@ def create_app(bank=None, registry=None):
                 record = {"timestamp": str(made["timestamp"]), "txn_type": made["txn_type"],
                           "amount": made["amount"], "recipient_id": made["recipient_id"],
                           "merchant_category": made["merchant_category"], "city": made["city"],
-                          "network": made["network"], "new_device": made["device_id"] == c.new_device,
+                          "network": made["network"], "device": made["device_id"],
+                          "new_device": made["device_id"] not in c.own_devices,
                           "decision": "confirmed", "reasons": []}
                 c.activity.append(record)
                 c.now += STEP
         return {"frozen": c.frozen, "made": record, "balance": c.balance, "now": str(c.now)}
+
+    @app.post("/api/users/{user_id}/not-me")
+    def not_me(user_id: str):
+        """The client says the blocked operation was NOT them: cancelled for good, the device it came
+        from is blocked (unless it is the client's own), outgoing operations unfreeze."""
+        c = app.state.bank.client(user_id)
+        with app.state.bank.lock:
+            device = c.not_me()
+        return {"frozen": c.frozen, "blocked_device": device, "balance": c.balance, "now": str(c.now)}
 
     @app.post("/api/demo/reset")
     def reset(req: ResetRequest):
@@ -181,7 +193,8 @@ def create_app(bank=None, registry=None):
             record = {"timestamp": str(txn["timestamp"]), "txn_type": txn["txn_type"],
                       "amount": txn["amount"], "recipient_id": txn["recipient_id"],
                       "merchant_category": txn["merchant_category"], "city": txn["city"],
-                      "network": txn["network"], "new_device": req.new_device,
+                      "network": txn["network"], "device": txn["device_id"],
+                      "new_device": txn["device_id"] not in c.own_devices,
                       "decision": "blocked" if blocked else "approved", "score": round(score, 4),
                       "threshold": round(float(scorer.threshold), 4), "model": name, "reasons": reasons}
             if blocked:
