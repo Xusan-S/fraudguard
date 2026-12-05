@@ -86,3 +86,77 @@ def test_clock_only_moves_forward(client):
 def test_unknown_model_is_refused(client):
     assert client.post("/api/model", json={"name": "magic"}).status_code == 400
     assert client.get("/api/health").json()["model"] == "rules"
+
+
+def theft(client, uid, share=0.95):
+    client.post(f"/api/users/{uid}/clock", json={"hour": 3})
+    balance = client.get(f"/api/users/{uid}").json()["balance"]
+    return client.post("/api/transactions", json={
+        "user_id": uid, "txn_type": "p2p_transfer", "amount": round(balance * share), "recipient": "new",
+        "new_device": True, "network": "datacenter", "city": "Frankfurt"})
+
+
+def test_after_a_block_retries_are_refused_until_the_client_confirms(client):
+    uid = first_user(client)["user_id"]
+    client.post("/api/demo/reset", json={"user_id": uid})
+    assert theft(client, uid).json()["decision"] == "blocked"
+    assert client.get(f"/api/users/{uid}").json()["frozen"]
+    client.post(f"/api/users/{uid}/clock", json={"days": 1})  # waiting does not help
+    retry = client.post("/api/transactions", json={"user_id": uid, "txn_type": "p2p_transfer",
+                                                    "amount": 1000, "recipient": "new"})
+    assert retry.status_code == 423 and retry.json()["error"]
+    assert client.post(f"/api/users/{uid}/income", json={"kind": "salary", "amount": 1000}).status_code == 200
+    client.post(f"/api/users/{uid}/confirm")
+    assert not client.get(f"/api/users/{uid}").json()["frozen"]
+
+
+def test_reset_brings_the_client_back(client):
+    uid = first_user(client)["user_id"]
+    client.post("/api/demo/reset", json={"user_id": uid})
+    start = client.get(f"/api/users/{uid}").json()
+    client.post("/api/transactions", json={"user_id": uid, "txn_type": "card_payment",
+                                           "amount": 10000, "merchant_category": "cafe"})
+    theft(client, uid)
+    client.post("/api/demo/reset", json={})
+    after = client.get(f"/api/users/{uid}").json()
+    assert after["balance"] == start["balance"] and after["now"] == start["now"]
+    assert not after["frozen"] and after["activity"] == []
+
+
+def test_income_goes_to_history_and_is_not_scored(client):
+    uid = first_user(client)["user_id"]
+    client.post("/api/demo/reset", json={"user_id": uid})
+    before = client.get(f"/api/users/{uid}").json()["balance"]
+    r = client.post(f"/api/users/{uid}/income", json={"kind": "microloan", "amount": 5_000_000})
+    assert r.status_code == 200 and r.json()["balance"] == pytest.approx(before + 5_000_000)
+    last = client.app.state.bank.client(uid).history.iloc[-1]
+    assert last["txn_type"] == "income" and last["merchant_category"] == "microloan"
+    assert last["device_id"] == "none" and last["network"] == "none"
+    for bad in [{"kind": "lottery", "amount": 5}, {"kind": "salary", "amount": "abc"}, {"kind": "salary", "amount": -1}]:
+        assert client.post(f"/api/users/{uid}/income", json=bad).status_code == 400
+
+
+def test_electronics_can_be_bought_online(client):
+    uid = first_user(client)["user_id"]
+    client.post("/api/demo/reset", json={"user_id": uid})
+    body = {"user_id": uid, "txn_type": "card_payment", "amount": 1000, "merchant_category": "electronics",
+            "network": "vpn"}
+    assert client.post("/api/transactions", json=body).json()["network"] == "none"  # in a shop
+    client.post(f"/api/users/{uid}/confirm")
+    assert client.post("/api/transactions", json={**body, "online": True}).json()["network"] == "vpn"
+
+
+def test_a_new_recipient_can_be_paid_again(client):
+    """slow_drain: one new recipient, a transfer every day."""
+    uid = first_user(client)["user_id"]
+    client.post("/api/demo/reset", json={"user_id": uid})
+    first = client.post("/api/transactions", json={"user_id": uid, "txn_type": "p2p_transfer",
+                                                    "amount": 1000, "recipient": "new"}).json()
+    client.post(f"/api/users/{uid}/confirm")
+    new_id = first["recipient_id"]
+    assert first["decision"] == "approved"
+    assert client.get(f"/api/users/{uid}").json()["recipients"][0] == new_id
+    client.post(f"/api/users/{uid}/clock", json={"days": 1})
+    again = client.post("/api/transactions", json={"user_id": uid, "txn_type": "p2p_transfer",
+                                                    "amount": 1000, "recipient": new_id})
+    assert again.status_code == 200 and again.json()["recipient_id"] == new_id
