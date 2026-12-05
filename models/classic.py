@@ -16,7 +16,7 @@ import argparse
 import json
 import os
 import pickle
-from datetime import date
+from datetime import date, datetime
 
 import numpy as np
 import pandas as pd
@@ -25,7 +25,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.tree import DecisionTreeClassifier, export_text
 
-from evaluation.evaluate import pr_auc, rates_at_threshold, threshold_at_fpr
+from evaluation.evaluate import pr_auc, rates_at_threshold, threshold_at_fpr, tie_share_at
 
 try:  # one shared list of label columns (Andrey's simulator), so nobody uses them as features
     from simulator.generate import LABEL_COLUMNS
@@ -180,6 +180,7 @@ def run(version, data_dir="data", pred_dir="predictions", artifacts="artifacts",
     best = {}
     counter = {"E3": 0, "E4": 0}
     stamp = date.today().isoformat()
+    run_time = datetime.now().strftime("%H%M%S")  # makes run ids unique if the script is run again
     for kind, value, balance, exp in settings():
         X, y = (undersample(X_train, y_train) if balance == "undersample"
                 else (X_train, y_train))
@@ -190,6 +191,9 @@ def run(version, data_dir="data", pred_dir="predictions", artifacts="artifacts",
         scores = {s: model.score_table(parts[s]) for s in parts if s != "train"}
         val_y = parts["val"]["is_fraud"]
         model.threshold = threshold_at_fpr(val_y, scores["val"])
+        # share of operations exactly at the threshold to count as blocked so that val FPR
+        # is exactly 1% (matters for the tree: few distinct scores). Same rule as evaluate.py
+        tie = tie_share_at(val_y, scores["val"], model.threshold)
         val_pr = pr_auc(val_y, scores["val"])
 
         result = {}
@@ -197,10 +201,10 @@ def run(version, data_dir="data", pred_dir="predictions", artifacts="artifacts",
             y_s = parts[s]["is_fraud"]
             result[f"pr_auc_{short}"] = round(pr_auc(y_s, scores[s]), 4)
             result[f"recall_fpr1_{short}"] = round(
-                rates_at_threshold(y_s, scores[s], model.threshold)[0], 4)
+                rates_at_threshold(y_s, scores[s], model.threshold, tie)[0], 4)
 
         counter[exp] += 1
-        append_log({"run_id": f"{exp}-{counter[exp]:02d}-{kind}-{version}-{stamp}", "date": stamp,
+        append_log({"run_id": f"{exp}-{counter[exp]:02d}-{kind}-{version}-{stamp}-{run_time}", "date": stamp,
                     "author": AUTHOR, "model": kind, "data_version": version,
                     "features": features_name,
                     "params": ";".join(f"{k}={v}" for k, v in params.items()),

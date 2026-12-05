@@ -8,9 +8,18 @@ same data, same metrics, same threshold rule.
 Run:
     python -m evaluation.evaluate --version v1 --models logreg tree mlp gru rules
 
-Threshold rule: for each model we pick the threshold on VAL so that at most
-1% of honest operations get blocked, then apply that same threshold to the
-test splits. We never look at the test labels to choose anything.
+Threshold rule: for each model we pick the threshold on VAL so that 1% of
+honest operations get blocked, then apply that same threshold to the test
+splits. We never look at the test labels to choose anything.
+
+Ties: a model with few distinct scores (a decision tree has ~20) can have
+thousands of operations with exactly the threshold score. Blocking all of them
+gives far more than 1%, blocking none gives far less, and the comparison with
+other models would be unfair. So operations exactly at the threshold are blocked
+with a share `tie_share` that makes val FPR exactly 1%. Metrics use the
+expected value (an operation at the threshold counts as tie_share of a block),
+so the numbers do not depend on a random seed. The strict rule (block only
+score > threshold, as the app does) is reported too: *_strict columns.
 """
 import argparse
 import json
@@ -97,20 +106,40 @@ def threshold_at_fpr(y, score, max_fpr=MAX_FPR):
     return float(honest[min(k, len(honest) - 1)])
 
 
-def rates_at_threshold(y, score, thr):
+def tie_share_at(y, score, thr, max_fpr=MAX_FPR):
+    """Share of honest operations exactly AT the threshold to block, so that
+    FPR on this data is exactly max_fpr (0 if no ties are needed)."""
+    y, score = np.asarray(y), np.asarray(score)
+    honest = score[y == 0]
+    above = (honest > thr).sum()
+    tied = (honest == thr).sum()
+    if tied == 0:
+        return 0.0
+    return float(np.clip((max_fpr * len(honest) - above) / tied, 0.0, 1.0))
+
+
+def block_prob(score, thr, tie_share=0.0):
+    """1 above the threshold, tie_share exactly at it, 0 below."""
+    score = np.asarray(score, dtype=float)
+    return np.where(score > thr, 1.0, np.where(score == thr, tie_share, 0.0))
+
+
+def rates_at_threshold(y, score, thr, tie_share=0.0):
     """Recall (share of fraud caught) and FPR (share of honest blocked)."""
     y = np.asarray(y)
-    blocked = np.asarray(score) > thr
+    blocked = block_prob(score, thr, tie_share)
     recall = blocked[y == 1].mean() if (y == 1).any() else float("nan")
     fpr = blocked[y == 0].mean() if (y == 0).any() else float("nan")
     return float(recall), float(fpr)
 
 
-def attack_stats(df, thr):
+def attack_stats(df, thr, tie_share=0.0):
     """Per attack: caught if at least one of its operations is blocked.
 
     Also money lost: the amount of fraud operations that went through BEFORE
     the first block (after the block we assume the bank freezes the account).
+    With ties these are expected values: P(caught) = 1 - P(no operation blocked),
+    and an operation's money is lost with P(none of the earlier ones blocked).
     """
     fraud = df[df["is_fraud"] == 1].sort_values("timestamp")
     if fraud.empty:
@@ -120,16 +149,14 @@ def attack_stats(df, thr):
     # users never merge even if both are numbered "1"
     attacks = fraud.groupby(["user_id", "attack_id"], sort=False)
     for _, attack in attacks:
-        blocked = (attack["score"] > thr).to_numpy()
+        b = block_prob(attack["score"], thr, tie_share)  # 1 = blocked, 0 = passed
         amounts = attack["amount"].to_numpy()
         total += amounts.sum()
-        if blocked.any():
-            caught += 1
-            first = blocked.argmax()  # index of the first blocked operation
-            lost += amounts[:first].sum()
-        else:
-            lost += amounts.sum()
-    return caught / attacks.ngroups, float(lost), float(total)
+        # Operation k's money is lost if it AND all operations before it passed
+        passed_so_far = np.cumprod(1 - b)
+        caught += 1 - np.prod(1 - b)
+        lost += float((amounts * passed_so_far).sum())
+    return float(caught / attacks.ngroups), float(lost), float(total)
 
 
 def evaluate_model(labels, model, version, pred_dir="predictions"):
@@ -144,25 +171,29 @@ def evaluate_model(labels, model, version, pred_dir="predictions"):
 
     val = preds["val"]
     thr = threshold_at_fpr(val["is_fraud"], val["score"])
-    row = {"model": model, "threshold": round(thr, 4)}
+    tie = tie_share_at(val["is_fraud"], val["score"], thr)
+    row = {"model": model, "threshold": round(thr, 4), "tie_share": round(tie, 4)}
     scenario_rows = []
 
     for split in ["test_seen", "test_unseen"]:
         if split not in preds:
             continue
         df = preds[split]
-        recall, fpr = rates_at_threshold(df["is_fraud"], df["score"], thr)
-        caught, lost, total = attack_stats(df, thr)
+        recall, fpr = rates_at_threshold(df["is_fraud"], df["score"], thr, tie)
+        recall_strict, fpr_strict = rates_at_threshold(df["is_fraud"], df["score"], thr)
+        caught, lost, total = attack_stats(df, thr, tie)
         row[f"pr_auc_{split}"] = pr_auc(df["is_fraud"], df["score"])
         row[f"recall_fpr1_{split}"] = recall
         row[f"fpr_{split}"] = fpr
+        row[f"recall_strict_{split}"] = recall_strict  # block only score > threshold, as the app
+        row[f"fpr_strict_{split}"] = fpr_strict
         row[f"attacks_caught_{split}"] = caught
         row[f"money_lost_uzs_{split}"] = round(lost)
         row[f"money_lost_share_{split}"] = lost / total if total else float("nan")
 
         # Recall for each fraud scenario separately (main table for the GRU question)
         for scenario, part in df[df["is_fraud"] == 1].groupby("fraud_scenario"):
-            r, _ = rates_at_threshold(part["is_fraud"], part["score"], thr)
+            r, _ = rates_at_threshold(part["is_fraud"], part["score"], thr, tie)
             scenario_rows.append({"model": model, "split": split,
                                   "scenario": scenario, "recall": r,
                                   "n_operations": len(part)})
@@ -176,10 +207,10 @@ def evaluate_model(labels, model, version, pred_dir="predictions"):
         kind = test["normal_anomaly"].fillna("none").astype(str)
         anomalies = test[(test["is_fraud"] == 0) & ~kind.isin(["none", "", "0"])]
         row["fpr_normal_anomalies"] = (
-            float((anomalies["score"] > thr).mean()) if len(anomalies) else float("nan"))
+            float(block_prob(anomalies["score"], thr, tie).mean()) if len(anomalies) else float("nan"))
         for anomaly, part in anomalies.groupby("normal_anomaly"):
             anomaly_rows.append({"model": model, "normal_anomaly": anomaly,
-                                 "fpr": float((part["score"] > thr).mean()),
+                                 "fpr": float(block_prob(part["score"], thr, tie).mean()),
                                  "n_operations": len(part)})
 
     return row, scenario_rows, anomaly_rows

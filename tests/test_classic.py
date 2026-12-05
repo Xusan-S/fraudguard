@@ -75,3 +75,16 @@ def test_bad_feature_values_give_a_clear_error(tmp_path, monkeypatch, change):
         model.score_features({**row, **change})
     with pytest.raises(ValueError):  # a missing feature
         model.score_features({k: v for k, v in row.items() if k != "log_amount"})
+
+
+def test_running_twice_gives_unique_run_ids(tmp_path, monkeypatch):
+    import time
+    monkeypatch.chdir(tmp_path)
+    os.makedirs("experiments")
+    make_fake_dataset("data/fake", n_users=150)
+    classic.run("fake")
+    time.sleep(1.1)
+    classic.run("fake")
+    log = pd.read_csv("experiments/log.csv")
+    assert len(log) == 2 * len(classic.settings())
+    assert not log["run_id"].duplicated().any()
