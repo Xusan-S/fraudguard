@@ -62,6 +62,7 @@ def test_obvious_theft_is_blocked_and_money_stays(client):
 
 @pytest.mark.parametrize("change, status", [
     ({"amount": "abc"}, 400), ({"amount": -5}, 400), ({"amount": 0}, 400), ({"amount": 1e20}, 400),
+    ({"amount": 0.001}, 400), ({"amount": 0.5}, 400),  # 0 after rounding, or less than 1 UZS
     ({"amount": 10 ** 11}, 400),                    # more than the balance
     ({"txn_type": "steal"}, 400), ({"user_id": "nobody"}, 404),
     ({"recipient": "p_does_not_exist"}, 404), ({"city": "Atlantis"}, 400), ({"network": "pigeon"}, 400),
@@ -132,7 +133,8 @@ def test_income_goes_to_history_and_is_not_scored(client):
     last = client.app.state.bank.client(uid).history.iloc[-1]
     assert last["txn_type"] == "income" and last["merchant_category"] == "microloan"
     assert last["device_id"] == "none" and last["network"] == "none"
-    for bad in [{"kind": "lottery", "amount": 5}, {"kind": "salary", "amount": "abc"}, {"kind": "salary", "amount": -1}]:
+    for bad in [{"kind": "lottery", "amount": 5}, {"kind": "salary", "amount": "abc"}, {"kind": "salary", "amount": -1},
+                {"kind": "salary", "amount": 0.001}]:
         assert client.post(f"/api/users/{uid}/income", json=bad).status_code == 400
 
 

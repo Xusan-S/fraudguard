@@ -21,6 +21,7 @@ EITHER_CATEGORIES = {"electronics"}  # online or at a terminal: the page has an 
 INCOME_KINDS = ["family_transfer", "salary", "stipend", "pension", "business", "microloan"]
 STEP = pd.Timedelta(minutes=2)       # the demo clock moves 2 minutes after every operation
 MAX_AMOUNT = 1e12                    # UZS; anything bigger is a typo, not a payment
+MIN_AMOUNT = 1.0                     # UZS, after rounding to tiyin: 0.001 must not become a 0-sum operation
 PERSONA_TITLES = {"student": "Student", "office_worker": "Office worker",
                   "pensioner": "Pensioner", "entrepreneur": "Entrepreneur"}
 
@@ -107,6 +108,8 @@ class Client:
         if amount > MAX_AMOUNT:
             raise BankError(400, "amount is too large")
         amount = round(amount, 2)
+        if amount < MIN_AMOUNT:
+            raise BankError(400, f"the smallest amount is {MIN_AMOUNT:.0f} UZS")
         if amount > self.balance:
             raise BankError(400, f"not enough money: balance is {self.balance:,.0f} UZS")
 
@@ -154,6 +157,8 @@ class Client:
         if not np.isfinite(amount) or amount <= 0 or amount > MAX_AMOUNT:
             raise BankError(400, "amount must be a positive number")
         amount = round(amount, 2)
+        if amount < MIN_AMOUNT:
+            raise BankError(400, f"the smallest amount is {MIN_AMOUNT:.0f} UZS")
         return {"timestamp": self.now, "amount": amount, "txn_type": "income", "merchant_category": kind,
                 "recipient_id": "none", "device_id": "none", "city": self.home_city, "network": "none",
                 "balance_after": round(self.balance + amount, 2)}
