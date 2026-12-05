@@ -9,3 +9,5 @@ Everything we did not write ourselves is listed here, with a link and what it wa
 | scikit-learn `average_precision_score` | PR-AUC in `evaluation/evaluate.py`; threshold at 1% FPR, recall, FPR, attacks caught and money lost are our own code | https://scikit-learn.org |
 | Claude (Anthropic), AI assistant | Helped write `evaluation/evaluate.py`, `tests/test_evaluate.py`, `tests/fake_data.py`; code reviewed and explained by Aleksandrina | https://claude.ai |
 | PyYAML | Reading `configs/*.yaml` | https://pyyaml.org |
+| FastAPI, Uvicorn, Pydantic | Web server and input checks of the mini bank app (`app/`) | https://fastapi.tiangolo.com |
+| Claude (Anthropic), AI assistant | Helped write the app (`app/`, `tests/test_app.py`); code reviewed and explained by Amir | https://claude.ai |
