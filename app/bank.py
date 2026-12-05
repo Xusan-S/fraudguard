@@ -56,12 +56,28 @@ class Client:
         self.now = last.normalize() + pd.Timedelta(days=1, hours=14)  # next day, 14:00
         self._new_ids = 0
         self.frozen = False  # after a block: outgoing operations wait until the client confirms
+        self.pending = None  # the blocked operation; made if the client confirms it was them
         self._start = (self.history.copy(), self.now)
 
     def reset(self):
         """Back to the start of the demo: original history, balance and clock."""
         self.history, self.now = self._start[0].copy(), self._start[1]
-        self.activity, self.frozen, self._new_ids = [], False, 0
+        self.activity, self.frozen, self.pending, self._new_ids = [], False, None, 0
+
+    def confirm(self):
+        """The client confirms the blocked operation was really them (in a bank: a call to the client).
+        That operation is made now, without asking a model again, and the account unfreezes.
+        Returns the operation as it went into the history, or None if nothing was waiting."""
+        txn = self.pending
+        if txn is not None and txn["amount"] > self.balance:
+            raise BankError(400, f"not enough money: balance is {self.balance:,.0f} UZS")
+        self.frozen, self.pending = False, None
+        if txn is None:
+            return None
+        # made at confirmation time: the history must stay in time order
+        made = {**txn, "timestamp": self.now, "balance_after": round(self.balance - txn["amount"], 2)}
+        self.commit(made)
+        return made
 
     def recipients(self, limit=8):
         """People this client has already sent money to: the 3 latest first (so a recipient who was

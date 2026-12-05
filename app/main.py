@@ -130,12 +130,22 @@ def create_app(bank=None, registry=None):
 
     @app.post("/api/users/{user_id}/confirm")
     def confirm(user_id: str):
-        """The client confirms the blocked operation was really them (in a bank: a call or the app).
-        Only unfreezes the account; the blocked operation is not repeated automatically."""
+        """The client confirms the blocked operation was really them (in a bank: a call to the client).
+        The blocked operation is made, the account unfreezes. Without this an honest client would be
+        blocked again on every retry: the model sees exactly the same operation."""
         c = app.state.bank.client(user_id)
         with app.state.bank.lock:
-            c.frozen = False
-        return {"frozen": c.frozen}
+            made = c.confirm()
+            record = None
+            if made is not None:
+                record = {"timestamp": str(made["timestamp"]), "txn_type": made["txn_type"],
+                          "amount": made["amount"], "recipient_id": made["recipient_id"],
+                          "merchant_category": made["merchant_category"], "city": made["city"],
+                          "network": made["network"], "new_device": made["device_id"] == c.new_device,
+                          "decision": "confirmed", "reasons": []}
+                c.activity.append(record)
+                c.now += STEP
+        return {"frozen": c.frozen, "made": record, "balance": c.balance, "now": str(c.now)}
 
     @app.post("/api/demo/reset")
     def reset(req: ResetRequest):
@@ -177,7 +187,7 @@ def create_app(bank=None, registry=None):
             if blocked:
                 # Freeze until the client confirms. Otherwise a fraudster can simply retry later:
                 # blocked attempts are not in the history, so the 1-hour windows empty and it passes.
-                c.frozen = True
+                c.frozen, c.pending = True, txn
             else:
                 c.commit(txn)
             c.activity.append(record)

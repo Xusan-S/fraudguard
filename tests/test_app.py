@@ -1,6 +1,7 @@
 """The mini bank app: decisions, refused input, and that labels never reach a model."""
 import json
 
+import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
@@ -160,3 +161,20 @@ def test_a_new_recipient_can_be_paid_again(client):
     again = client.post("/api/transactions", json={"user_id": uid, "txn_type": "p2p_transfer",
                                                     "amount": 1000, "recipient": new_id})
     assert again.status_code == 200 and again.json()["recipient_id"] == new_id
+
+
+def test_confirm_makes_the_blocked_operation_once(client):
+    """An honest client who confirms gets the operation done; without it every retry is blocked again."""
+    uid = first_user(client)["user_id"]
+    client.post("/api/demo/reset", json={"user_id": uid})
+    before = client.get(f"/api/users/{uid}").json()["balance"]
+    blocked = theft(client, uid, share=0.5).json()
+    assert blocked["decision"] == "blocked"
+    r = client.post(f"/api/users/{uid}/confirm").json()
+    assert not r["frozen"] and r["made"]["decision"] == "confirmed"
+    assert r["made"]["amount"] == blocked["amount"] and r["made"]["recipient_id"] == blocked["recipient_id"]
+    assert r["balance"] == pytest.approx(before - blocked["amount"])
+    last = client.app.state.bank.client(uid).history.iloc[-1]
+    assert last["amount"] == blocked["amount"] and last["timestamp"] > pd.Timestamp(blocked["timestamp"])
+    again = client.post(f"/api/users/{uid}/confirm").json()  # nothing is waiting any more
+    assert again["made"] is None and again["balance"] == pytest.approx(r["balance"])
