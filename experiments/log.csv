@@ -9,3 +9,13 @@ gru_s2-2026-12-05-58718,2026-12-05,Xusan,gru_s2,v2,all,seq_len=20;hidden=64;lr=0
 gru_raw_s1-2026-12-05-58772,2026-12-05,Xusan,gru_raw_s1,v2,raw,seq_len=20;hidden=64;lr=0.001;batch=512;seed=1,0.8449,0.0665,0.872,0.114,best val PR-AUC 0.7912
 gru_raw_s2-2026-12-05-58866,2026-12-05,Xusan,gru_raw_s2,v2,raw,seq_len=20;hidden=64;lr=0.001;batch=512;seed=2,0.8374,0.1013,0.861,0.170,best val PR-AUC 0.7965
 gru_shuffled-2026-12-05-58993,2026-12-05,Xusan,gru_shuffled,v2,all,seq_len=20;hidden=64;lr=0.001;batch=512;seed=0;shuffled_labels,0.0356,0.0078,0.102,0.002,best val PR-AUC 0.0203
+E3-01-logreg-v2-2026-12-05,2026-12-05,Aleksandrina,logreg,v2,all,C=0.01;balance=class_weight,0.8316,0.0908,0.9541,0.1375,val_pr_auc=0.7332
+E3-02-logreg-v2-2026-12-05,2026-12-05,Aleksandrina,logreg,v2,all,C=0.1;balance=class_weight,0.836,0.0975,0.9541,0.1422,val_pr_auc=0.7421
+E3-03-logreg-v2-2026-12-05,2026-12-05,Aleksandrina,logreg,v2,all,C=1.0;balance=class_weight,0.8363,0.1025,0.9541,0.1492,val_pr_auc=0.7505
+E3-04-logreg-v2-2026-12-05,2026-12-05,Aleksandrina,logreg,v2,all,C=10.0;balance=class_weight,0.844,0.109,0.9557,0.1492,val_pr_auc=0.7569
+E3-05-logreg-v2-2026-12-05,2026-12-05,Aleksandrina,logreg,v2,all,C=1.0;balance=undersample,0.8945,0.0656,0.9607,0.0979,val_pr_auc=0.8177
+E3-06-logreg-v2-2026-12-05,2026-12-05,Aleksandrina,logreg,v2,all,C=1.0;balance=none,0.9265,0.0453,0.9508,0.0583,val_pr_auc=0.8670
+E4-01-tree-v2-2026-12-05,2026-12-05,Aleksandrina,tree,v2,all,max_depth=3;balance=class_weight,0.5938,0.0276,0.9066,0.0093,val_pr_auc=0.4815
+E4-02-tree-v2-2026-12-05,2026-12-05,Aleksandrina,tree,v2,all,max_depth=8;balance=class_weight,0.8132,0.0303,0.9803,0.0979,val_pr_auc=0.7124
+E3-07-tree-v2-2026-12-05,2026-12-05,Aleksandrina,tree,v2,all,max_depth=8;balance=undersample,0.7592,0.0571,0.9934,0.1329,val_pr_auc=0.6566
+E3-08-tree-v2-2026-12-05,2026-12-05,Aleksandrina,tree,v2,all,max_depth=8;balance=none,0.8644,0.0385,0.9426,0.0536,val_pr_auc=0.8048
