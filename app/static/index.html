@@ -46,6 +46,12 @@
   .tag.approved { background:var(--okbg); color:var(--ok); } .tag.blocked { background:var(--badbg); color:var(--bad); }
   .clock { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; }
   .btns { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; } .btns button { flex:1; padding:6px; font-size:13px; }
+  .tag.received { background:#e8eefc; color:var(--accent); }
+  .struck { text-decoration:line-through; color:var(--muted); }
+  .frozen { background:var(--badbg); border:1px solid #f2c4c0; border-radius:12px; padding:12px 14px; margin-bottom:14px; font-size:14px; }
+  .frozen button { margin-top:8px; width:100%; background:#fff; }
+  .reasons-title { margin-top:10px; font-weight:600; font-size:14px; }
+  header button { background:transparent; color:#fff; border-color:#5a6275; padding:5px 10px; }
   .err { color:var(--bad); margin-top:10px; font-size:14px; min-height:20px; }
 </style>
 </head>
@@ -55,6 +61,7 @@
   <span class="sp"></span>
   <span>Client</span><select id="client"></select>
   <span>Model</span><select id="model"></select>
+  <button id="reset" title="Return every demo client to the start">Reset demo</button>
 </header>
 
 <main>
@@ -63,6 +70,11 @@
       <div class="num" id="cardnum">8600 **** **** ****</div>
       <div class="bal" id="balance">—</div>
       <div class="who" id="who"></div>
+    </div>
+    <div class="frozen" id="frozen" hidden>
+      <b>Outgoing operations are frozen.</b> The last operation was blocked; the bank waits for the
+      client to confirm it was them (in real life: a call from the bank).
+      <button id="confirm">Client confirms: it was me</button>
     </div>
     <div class="box">
       <h2>New operation</h2>
@@ -80,6 +92,7 @@
         <label for="category">Merchant category</label>
         <select id="category"></select>
         <div class="check"><input type="checkbox" id="newmerchant"><span>a shop this client never paid before</span></div>
+        <div class="check" id="onlinebox" hidden><input type="checkbox" id="online"><span>buy online (in the app), not in a shop</span></div>
       </div>
       <label for="amount">Amount, UZS</label>
       <input id="amount" inputmode="decimal" placeholder="e.g. 150000">
@@ -90,6 +103,16 @@
       </div>
       <button class="primary" id="send">Send</button>
       <div class="err" id="error"></div>
+    </div>
+    <div class="box" style="margin-top:18px">
+      <h2>Incoming money</h2>
+      <div class="row">
+        <select id="incomekind"></select>
+        <input id="incomeamount" inputmode="decimal" placeholder="amount, UZS">
+      </div>
+      <button id="receive" style="width:100%;margin-top:8px">Receive</button>
+      <p class="small">Not checked by the models (incoming money is not scored), but it stays in the history:
+        a micro-loan sent out minutes later looks very different from a normal transfer.</p>
     </div>
   </section>
 
@@ -129,7 +152,7 @@
 const $ = id => document.getElementById(id);
 const fmt = x => Number(x).toLocaleString("en-US", {maximumFractionDigits: 0});
 const TYPES = {p2p_transfer: "Transfer", card_payment: "Card payment", cash_withdrawal: "Cash", income: "Income"};
-let user = null;
+let user = null, either = [];
 
 async function api(path, body) {
   const opts = body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)};
@@ -150,6 +173,8 @@ async function loadOptions() {
   fill($("category"), o.categories.map(c => [c, c.replace("_", " ")]));
   fill($("city"), o.cities.map(c => [c, c]));
   fill($("network"), o.networks.map(n => [n, n.replace("_", " ")]), "mobile");
+  fill($("incomekind"), o.income_kinds.map(k => [k, k.replace("_", " ")]));
+  either = o.either_categories;
   await loadModels();
   await loadUser(true);
 }
@@ -168,15 +193,16 @@ async function loadUser(newClient = false) {
   $("who").textContent = `${user.name} · home city ${user.home_city}`;
   $("now").textContent = user.now.slice(0, 16);
   if (newClient) { $("city").value = user.home_city; $("newdevice").checked = false; $("network").value = "mobile"; }
-  fill($("recipient"), [["new", "➕ New recipient"], ...user.recipients.map(r => [r, `${r} (known)`])]);
+  fill($("recipient"), [["new", "➕ New recipient"], ...user.recipients.map(r => [r, r.startsWith("pnew") ? `${r} (new today)` : `${r} (known)`])]);
+  $("frozen").hidden = !user.frozen;
   const rows = [
     ...user.activity.map(a => ({...a, app: true})),
     ...user.history.map(h => ({...h, decision: "approved", app: false})),
-  ].filter((r, i, all) => !(r.app === false && all.some(a => a.app && a.decision === "approved" && a.timestamp === r.timestamp)));
+  ].filter((r, i, all) => !(r.app === false && all.some(a => a.app && a.decision !== "blocked" && a.timestamp === r.timestamp)));
   $("history").innerHTML = rows.slice(0, 15).map(r => `<tr>
       <td>${r.timestamp.slice(5, 16)}</td>
-      <td>${TYPES[r.txn_type] || r.txn_type}<div class="small">${r.txn_type === "card_payment" ? r.merchant_category : (r.recipient_id !== "none" ? r.recipient_id : "")} · ${r.city}</div></td>
-      <td class="amt">${r.txn_type === "income" ? "+" : "−"}${fmt(r.amount)}<br>${r.app ? `<span class="tag ${r.decision}">${r.decision}</span>` : ""}</td>
+      <td>${TYPES[r.txn_type] || r.txn_type}<div class="small">${["card_payment", "income"].includes(r.txn_type) ? r.merchant_category.replace("_", " ") : (r.recipient_id !== "none" ? r.recipient_id : "")} · ${r.city}</div></td>
+      <td class="amt"><span class="${r.decision === "blocked" ? "struck" : ""}">${r.txn_type === "income" ? "+" : "−"}${fmt(r.amount)}</span><br>${r.app ? `<span class="tag ${r.decision}">${r.decision}</span>` : ""}</td>
     </tr>`).join("");
 }
 
@@ -189,7 +215,8 @@ function showResult(r) {
       <div class="meter"><div class="fill" style="width:${pct}%;background:${r.decision === "blocked" ? "var(--bad)" : "var(--ok)"}"></div>
         <div class="thr" style="left:${thr}%"></div></div>
       <div class="small">fraud probability ${r.score.toFixed(3)} · threshold ${r.threshold.toFixed(3)} (the black mark)</div>
-      ${r.reasons.length ? `<ul class="reasons">${r.reasons.map(x => `<li>${x}</li>`).join("")}</ul>`
+      ${r.reasons.length ? `<div class="reasons-title">${r.decision === "blocked" ? "Why it was blocked" : "What looked unusual (the model still approved)"}</div>
+                            <ul class="reasons">${r.reasons.map(x => `<li>${x}</li>`).join("")}</ul>`
                          : `<div class="small" style="margin-top:8px">Nothing unusual for this client.</div>`}
     </div>`;
 }
@@ -201,16 +228,25 @@ async function send() {
     user_id: user.user_id, txn_type: $("type").value,
     amount: raw === "" || isNaN(Number(raw)) ? raw : Number(raw),  // letters go to the server as they are: it explains the error
     recipient: $("recipient").value, merchant_category: $("category").value,
-    new_merchant: $("newmerchant").checked, new_device: $("newdevice").checked,
+    new_merchant: $("newmerchant").checked, online: $("online").checked, new_device: $("newdevice").checked,
     city: $("city").value, network: $("network").value,
   };
   $("send").disabled = true;
   try { showResult(await api("/api/transactions", body)); await loadUser(); }
-  catch (e) { $("error").textContent = e.message; }
+  catch (e) { $("error").textContent = e.message; await loadUser(); }
   finally { $("send").disabled = false; }
 }
 
 $("type").onchange = () => { $("p2p").hidden = $("type").value !== "p2p_transfer"; $("card").hidden = $("type").value !== "card_payment"; };
+$("category").onchange = () => { $("onlinebox").hidden = !either.includes($("category").value); if ($("onlinebox").hidden) $("online").checked = false; };
+$("confirm").onclick = async () => { try { await api(`/api/users/${user.user_id}/confirm`, {}); await loadUser(); } catch (e) { $("error").textContent = e.message; } };
+$("reset").onclick = async () => { try { await api("/api/demo/reset", {}); $("result").innerHTML = '<h2>Decision</h2><p class="small">Demo reset.</p>'; $("error").textContent = ""; await loadUser(true); } catch (e) { $("error").textContent = e.message; } };
+$("receive").onclick = async () => {
+  $("error").textContent = "";
+  const raw = $("incomeamount").value.trim().replace(/[\s,]/g, "");
+  try { await api(`/api/users/${user.user_id}/income`, {kind: $("incomekind").value, amount: raw === "" || isNaN(Number(raw)) ? raw : Number(raw)}); $("incomeamount").value = ""; await loadUser(); }
+  catch (e) { $("error").textContent = e.message; }
+};
 $("client").onchange = () => loadUser(true).catch(e => $("error").textContent = e.message);
 $("model").onchange = async () => { try { await loadModels(await api("/api/model", {name: $("model").value})); } catch (e) { $("error").textContent = e.message; } };
 $("send").onclick = send;

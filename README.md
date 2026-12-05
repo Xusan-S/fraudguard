@@ -56,5 +56,11 @@ and never trains anything. Models with no file are shown as unavailable. Pick th
 
 API: `POST /api/transactions` (new operation -> decision, fraud probability, up to 3 reasons),
 `GET /api/users/{id}` (balance and history), `POST /api/users/{id}/clock` (demo time),
-`GET /api/models`, `POST /api/model` (choose the model). Wrong input gets a 400/404 with a clear
-message and does not stop the server. State is kept in memory: a restart brings the demo back to its start.
+`POST /api/users/{id}/income` (top-up, salary, micro-loan: not scored, kept in the history),
+`POST /api/users/{id}/confirm` (the client confirms a blocked operation was them),
+`POST /api/demo/reset`, `GET /api/models`, `POST /api/model` (choose the model).
+Wrong input gets a 400/404 with a clear message and does not stop the server.
+
+After a block the client's outgoing operations are frozen (423) until the client confirms. Blocked attempts
+are not in the history, so without the freeze a fraudster could retry later and pass once the 1-hour windows
+empty. State is kept in memory: a restart (or Reset demo) brings the demo back to its start.

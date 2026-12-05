@@ -16,7 +16,9 @@ from features.build import CATEGORIES, INPUT_COLUMNS
 from simulator.geo import CITY_INFO, NETWORKS
 
 PAYMENT_TYPES = ["card_payment", "p2p_transfer", "cash_withdrawal"]  # what a client can do in the app
-ONLINE_CATEGORIES = {"online_shop", "games", "taxi", "utilities"}    # paid in the app, not at a terminal
+ONLINE_CATEGORIES = {"online_shop", "games", "taxi", "utilities"}    # always paid in the app
+EITHER_CATEGORIES = {"electronics"}  # online or at a terminal: the page has an "online" switch
+INCOME_KINDS = ["family_transfer", "salary", "stipend", "pension", "business", "microloan"]
 STEP = pd.Timedelta(minutes=2)       # the demo clock moves 2 minutes after every operation
 MAX_AMOUNT = 1e12                    # UZS; anything bigger is a typo, not a payment
 PERSONA_TITLES = {"student": "Student", "office_worker": "Office worker",
@@ -53,11 +55,21 @@ class Client:
         last = self.history["timestamp"].max() if len(self.history) else pd.Timestamp("2026-12-01")
         self.now = last.normalize() + pd.Timedelta(days=1, hours=14)  # next day, 14:00
         self._new_ids = 0
+        self.frozen = False  # after a block: outgoing operations wait until the client confirms
+        self._start = (self.history.copy(), self.now)
 
-    def recipients(self, limit=6):
-        """People this client has already sent money to, most frequent first."""
+    def reset(self):
+        """Back to the start of the demo: original history, balance and clock."""
+        self.history, self.now = self._start[0].copy(), self._start[1]
+        self.activity, self.frozen, self._new_ids = [], False, 0
+
+    def recipients(self, limit=8):
+        """People this client has already sent money to: the 3 latest first (so a recipient who was
+        new yesterday can be paid again, as in slow_drain), then the most frequent ones."""
         p2p = self.history.loc[self.history["txn_type"] == "p2p_transfer", "recipient_id"]
-        return p2p.value_counts().index[:limit].tolist()
+        latest = list(dict.fromkeys(p2p.iloc[::-1]))[:3]
+        ordered = list(dict.fromkeys(latest + p2p.value_counts().index.tolist()))
+        return ordered if limit is None else ordered[:limit]
 
     @property
     def balance(self):
@@ -121,14 +133,30 @@ class Client:
                 recipient = self._fresh_id(f"m_{category}_new", set(self.history["recipient_id"]))
             else:
                 recipient = self.merchants[category]
-            if category not in ONLINE_CATEGORIES:
+            online = category in ONLINE_CATEGORIES or (category in EITHER_CATEGORIES and req.get("online"))
+            if not online:
                 network = "none"  # paid at a terminal
         else:  # cash_withdrawal at an ATM
             network = "none"
 
+        if self.frozen:  # checked last: wrong input still gets its own clear error
+            raise BankError(423, "outgoing operations are frozen after a blocked operation: "
+                                 "the client has to confirm it was them")
         return {"timestamp": self.now, "amount": amount, "txn_type": txn_type,
                 "merchant_category": category, "recipient_id": recipient, "device_id": device,
                 "city": city, "network": network, "balance_after": round(self.balance - amount, 2)}
+
+    def build_income(self, kind, amount):
+        """Money coming in (top-up from family, salary, a micro-loan). Not scored, only kept in history."""
+        if kind not in INCOME_KINDS:
+            raise BankError(400, f"unknown kind of incoming money '{kind}'")
+        amount = float(amount)
+        if not np.isfinite(amount) or amount <= 0 or amount > MAX_AMOUNT:
+            raise BankError(400, "amount must be a positive number")
+        amount = round(amount, 2)
+        return {"timestamp": self.now, "amount": amount, "txn_type": "income", "merchant_category": kind,
+                "recipient_id": "none", "device_id": "none", "city": self.home_city, "network": "none",
+                "balance_after": round(self.balance + amount, 2)}
 
     def commit(self, txn):
         """An approved operation becomes part of the history; a blocked one does not."""
