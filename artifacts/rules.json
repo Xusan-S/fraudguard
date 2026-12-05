@@ -1,0 +1,18 @@
+{
+ "threshold": 0.7269999999999999,
+ "weights": {
+  "new_device": 0.6,
+  "new_recipient": 0.25,
+  "big_amount": 0.35,
+  "big_share_of_balance": 0.4,
+  "money_drained_24h": 0.45,
+  "burst": 0.7,
+  "many_new_recipients": 0.4,
+  "impossible_travel": 0.4,
+  "server_or_vpn": 0.45,
+  "new_country": 0.3,
+  "fresh_income_sent_out": 0.45,
+  "unusual_night_hour": 0.2,
+  "new_merchant": 0.1
+ }
+}

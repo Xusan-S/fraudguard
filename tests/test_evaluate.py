@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from evaluation.evaluate import (attack_stats, load_labels, load_predictions, pr_auc,
-                                 rates_at_threshold, run, threshold_at_fpr)
+                                 rates_at_threshold, run, threshold_at_fpr, tie_share_at)
 from tests.fake_data import make_fake_dataset
 
 
@@ -195,9 +195,11 @@ def test_false_blocks_by_anomaly_type(tmp_path):
     txns, _, _ = make_fake_dataset(tmp_path / "data" / "fake", n_users=400)
     pred_dir = tmp_path / "predictions"
     pred_dir.mkdir()
-    # On val everything gets 0 -> threshold 0. On test the model gives 1 to every
-    # "travel" operation and 0 to the rest -> all travel blocked, nothing else
-    pd.DataFrame({"txn_id": txns["txn_id"], "score": 0.0}).to_csv(
+    # On val all scores are tiny and different (no ties) -> threshold just below 0.001.
+    # On test the model gives 1 to every "travel" operation and 0 to the rest
+    # -> all travel blocked, nothing else
+    tiny = np.linspace(0.0001, 0.001, len(txns))
+    pd.DataFrame({"txn_id": txns["txn_id"], "score": tiny}).to_csv(
         pred_dir / "m_fake_val.csv", index=False)
     score = (txns["normal_anomaly"] == "travel").astype(float)
     for split in ["test_seen", "test_unseen"]:
@@ -219,3 +221,59 @@ def test_honest_operations_with_attack_id_minus_1_are_not_attacks():
     })
     caught, _, _ = attack_stats(df, thr=0.5)
     assert caught == 0.0  # one real attack, not caught; honest -1 rows are ignored
+
+
+# ---------------------------------------------------------------- ties at the threshold
+
+def test_ties_are_split_to_get_exactly_1_percent_by_hand():
+    # 1000 honest: 5 at 0.9, 100 at 0.5, 895 at 0.1. Budget: 1% = 10 operations.
+    # Threshold = 0.5. 5 are above it, so 5 more of the 100 tied ones are blocked:
+    # tie_share = 5 / 100 = 0.05
+    y = np.array([0] * 1000 + [1] * 20)
+    score = np.array([0.9] * 5 + [0.5] * 100 + [0.1] * 895 + [0.9] * 10 + [0.5] * 10)
+    thr = threshold_at_fpr(y, score)
+    share = tie_share_at(y, score, thr)
+    assert thr == 0.5 and share == pytest.approx(0.05)
+    recall, fpr = rates_at_threshold(y, score, thr, share)
+    assert fpr == pytest.approx(0.01)
+    assert recall == pytest.approx((10 + 0.05 * 10) / 20)
+    # strict rule (as in the app): only above the threshold
+    recall_s, fpr_s = rates_at_threshold(y, score, thr)
+    assert fpr_s == pytest.approx(0.005) and recall_s == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_ties_give_exactly_1_percent_on_val_for_a_tree_like_model(seed):
+    """Few distinct scores, like a decision tree: FPR on val must be exactly 1%."""
+    rng = np.random.default_rng(seed)
+    y = (rng.random(20000) < 0.01).astype(int)
+    score = np.round(rng.random(20000) * (1 + y), 1) / 2  # only ~20 distinct values
+    thr = threshold_at_fpr(y, score)
+    share = tie_share_at(y, score, thr)
+    _, fpr = rates_at_threshold(y, score, thr, share)
+    assert fpr == pytest.approx(0.01, abs=1e-9)
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_without_ties_nothing_changes(seed):
+    """Continuous scores (logreg, GRU): the tie rule changes nothing."""
+    rng = np.random.default_rng(seed)
+    y = (rng.random(5000) < 0.02).astype(int)
+    score = rng.random(5000)
+    thr = threshold_at_fpr(y, score)
+    share = tie_share_at(y, score, thr)
+    assert rates_at_threshold(y, score, thr, share)[0] == pytest.approx(
+        rates_at_threshold(y, score, thr)[0], abs=1 / (y == 1).sum())
+
+
+def test_attack_with_ties_by_hand():
+    # One attack, two operations, both exactly at the threshold, tie_share 0.5.
+    # P(caught) = 1 - 0.5 * 0.5 = 0.75.
+    # Lost: 1st 100 if it passed (0.5), 2nd 100 if both passed (0.25) -> 75
+    df = pd.DataFrame({
+        "user_id": [1, 1], "attack_id": [1, 1], "amount": [100, 100], "is_fraud": [1, 1],
+        "timestamp": pd.to_datetime(["2026-01-01 01:00", "2026-01-01 01:05"]), "score": [0.5, 0.5],
+    })
+    caught, lost, total = attack_stats(df, thr=0.5, tie_share=0.5)
+    assert caught == pytest.approx(0.75)
+    assert lost == pytest.approx(75) and total == 200
