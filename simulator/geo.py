@@ -26,7 +26,7 @@ CITY_INFO = {
 
 VPN_EXITS = ["Frankfurt", "Amsterdam", "Moscow"]                      # where VPN servers usually are
 DATACENTERS = ["Frankfurt", "Amsterdam", "Moscow", "Urumqi", "Istanbul"]  # attackers' rented servers
-TRAVEL_ABROAD = ["Istanbul", "Dubai", "Moscow", "Almaty"]             # where people from Uzbekistan fly
+TRAVEL_ABROAD = ["Istanbul", "Dubai", "Moscow", "Almaty", "Urumqi"]   # where people from Uzbekistan travel (Urumqi: traders buying goods)
 
 NETWORKS = ["mobile", "home_wifi", "public_wifi", "vpn", "datacenter"]  # "none" = card terminal / ATM
 

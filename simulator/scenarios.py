@@ -108,7 +108,9 @@ def ato_cashout(user, persona, p, cfg, rng, attack_id, events):
         device = user.new_device()
         network, city = _attacker_network(rng, user, cfg, p["network_probs"])
         if method == "sleeper":
-            t_sleep = max(t0 - int(rng.integers(1 * DAY, 5 * DAY)), warm * DAY)  # never in warmup
+            t_sleep = t0 - int(rng.integers(1 * DAY, 5 * DAY))
+            if t_sleep < warm * DAY:  # never in warmup, and not glued to its last second
+                t_sleep = warm * DAY + int(rng.integers(HOUR, 12 * HOUR))
             shop = new_merchants(rng, user, "online_shop", 1)[0]
             if t_sleep < t0 - HOUR:
                 attack.append(make_event(t_sleep, "card_payment", device, city, amount=_uniform(rng, [5000, 30000]),

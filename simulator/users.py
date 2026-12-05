@@ -1,4 +1,5 @@
 """Users: persona, home city, devices, usual merchants, usual recipients and network habits."""
+import hashlib
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -28,9 +29,10 @@ class User:
     n_devices_made: int = 0
 
     def new_device(self):
-        """A device id this user has never used. Ids say nothing about who owns the device."""
+        """A device id this user has never used. The id is a hash, so it says nothing about
+        who owns the device or in which order devices appeared (no 'later number = attacker')."""
         self.n_devices_made += 1
-        return f"d{self.idx:05d}{self.n_devices_made:02d}"
+        return "d" + hashlib.sha1(f"{self.idx}-{self.n_devices_made}".encode()).hexdigest()[:10]
 
     def own_device(self, t):
         """The user's main device at time t (changes after a new phone)."""

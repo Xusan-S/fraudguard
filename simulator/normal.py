@@ -11,7 +11,12 @@ P_USUAL_MERCHANT = 0.9    # 10% of payments go to some other merchant: novelty a
 P_USUAL_RECIPIENT = 0.95
 P_MAIN_DEVICE = 0.85      # if the user has 2 devices, the second one is used sometimes
 SESSION_CATEGORIES = {"cafe", "groceries", "online_shop", "restaurant", "pharmacy", "taxi"}
+# Categories bought both in shops and online: this share of payments is made in the app.
+# Without honest online electronics, "electronics + VPN / datacenter" would only ever mean fraud
+# (attackers cash out by buying phones online).
+PARTLY_ONLINE = {"electronics": 0.5}
 FLIGHT_GAP = 5 * HOUR     # no operations while the user is on the way to another city
+DEVICE_ANOMALIES = ("new_device", "second_device", "borrowed_device")
 
 
 def _windows(user, persona):
@@ -70,9 +75,14 @@ def normal_events(user, persona, cfg, rng):
         if out is None:
             continue
         n, t, amounts, devices = out
+        online_share = PARTLY_ONLINE.get(category)
         for i in range(n):
+            network = None
+            if online_share is not None:
+                network = APP if rng.random() < online_share else "none"
             events.append(make_event(t[i], "card_payment", devices[i], city, amount=float(amounts[i]),
-                                     category=category, recipient=_pay(user, category, rng)))
+                                     category=category, recipient=_pay(user, category, rng),
+                                     network=network))
 
     rate, median, sigma = persona["p2p"]
     out = _spending(user, rate, median, sigma, persona, cfg, rng)
@@ -316,14 +326,20 @@ def assign_networks(events, user, cfg, rng):
         e["network"] = ["mobile", "home_wifi", "public_wifi"][rng.choice(3, p=user.net_probs)]
         if e["city"] != user.home_city and e["normal_anomaly"] in ("travel", "travel_abroad"):
             e["network"] = "mobile"  # roaming / local SIM while travelling
+        # A VPN / proxy user keeps it on with a new phone, a tablet or a friend's phone too.
+        # Without this, "new device + VPN / datacenter" would only ever mean fraud.
+        # Those operations keep their device label (new_device, ...), the others get vpn / corporate_proxy.
+        can_hide = (not e["is_fraud"] and e["t"] >= warmup_end
+                    and e["normal_anomaly"] in ("none",) + DEVICE_ANOMALIES)
         vpn = rng.random() < user.vpn_share
-        if vpn and not e["is_fraud"] and e["normal_anomaly"] == "none" and e["t"] >= warmup_end:
+        if vpn and can_hide:
             e["network"] = "vpn"
             e["city"] = user.vpn_city
-            e["normal_anomaly"] = "vpn"
-        elif (rng.random() < proxy_share and not e["is_fraud"]
-              and e["normal_anomaly"] == "none" and e["t"] >= warmup_end):
+            if e["normal_anomaly"] == "none":
+                e["normal_anomaly"] = "vpn"
+        elif rng.random() < proxy_share and can_hide:
             e["network"] = "datacenter"  # corporate proxy / cloud VPN: honest datacenter IP
             e["city"] = proxy_city
-            e["normal_anomaly"] = "corporate_proxy"
+            if e["normal_anomaly"] == "none":
+                e["normal_anomaly"] = "corporate_proxy"
     return events
