@@ -48,6 +48,8 @@
   .btns { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; } .btns button { flex:1; padding:6px; font-size:13px; }
   .tag.received { background:#e8eefc; color:var(--accent); }
   .tag.confirmed { background:var(--okbg); color:var(--ok); }
+  .tag.reported { background:#fff1e6; color:#b54708; }
+  .frozen .two { display:flex; gap:8px; } .frozen .two button { flex:1; }
   .struck { text-decoration:line-through; color:var(--muted); }
   .frozen { background:var(--badbg); border:1px solid #f2c4c0; border-radius:12px; padding:12px 14px; margin-bottom:14px; font-size:14px; }
   .frozen button { margin-top:8px; width:100%; background:#fff; }
@@ -73,9 +75,12 @@
       <div class="who" id="who"></div>
     </div>
     <div class="frozen" id="frozen" hidden>
-      <b>Outgoing operations are frozen.</b> The last operation was blocked; the bank waits for the
-      client to confirm it was them (in real life: a call from the bank).
-      <button id="confirm">Client confirms: it was me (make the operation)</button>
+      <b>Outgoing operations are frozen.</b> The last operation was blocked; the bank asks the
+      client whether it was them (in real life: a call from the bank).
+      <div class="two">
+        <button id="confirm">✓ It was me: make it</button>
+        <button id="notme">✗ It was NOT me: cancel, block that device</button>
+      </div>
     </div>
     <div class="box">
       <h2>New operation</h2>
@@ -135,7 +140,8 @@
         <button data-hour="14">14:00</button><button data-hour="22">22:00</button>
         <button data-days="1">+1 day</button>
       </div>
-      <div class="check"><input type="checkbox" id="newdevice"><span>log in from a new device</span></div>
+      <label for="device">Device</label>
+      <select id="device"></select>
       <label for="city">City (where the bank sees the operation)</label>
       <select id="city"></select>
       <label for="network">Network</label>
@@ -193,7 +199,12 @@ async function loadUser(newClient = false) {
   $("balance").textContent = `${fmt(user.balance)} UZS`;
   $("who").textContent = `${user.name} · home city ${user.home_city}`;
   $("now").textContent = user.now.slice(0, 16);
-  if (newClient) { $("city").value = user.home_city; $("newdevice").checked = false; $("network").value = "mobile"; }
+  if (newClient) { $("city").value = user.home_city; $("network").value = "mobile"; }
+  const keepDevice = newClient ? user.devices[0].id : $("device").value;  // stays chosen, like the recipient
+  $("device").innerHTML = [...user.devices.map(d => `<option value="${d.id}"${d.blocked ? " disabled" : ""}>${d.id} · ${d.label}</option>`),
+                           `<option value="new">➕ New device (a new phone or an attacker)</option>`].join("");
+  const okDevice = [...$("device").options].some(o => o.value === keepDevice && !o.disabled);
+  $("device").value = okDevice ? keepDevice : user.devices[0].id;
   const keep = newClient ? "new" : $("recipient").value;  // the chosen recipient stays chosen after sending
   fill($("recipient"), [["new", "➕ New recipient"], ...user.recipients.map(r => [r, r.startsWith("pnew") ? `${r} (new today)` : `${r} (known)`])]);
   if ([...$("recipient").options].some(o => o.value === keep)) $("recipient").value = keep;
@@ -201,11 +212,11 @@ async function loadUser(newClient = false) {
   const rows = [
     ...user.activity.map(a => ({...a, app: true})),
     ...user.history.map(h => ({...h, decision: "approved", app: false})),
-  ].filter((r, i, all) => !(r.app === false && all.some(a => a.app && a.decision !== "blocked" && a.timestamp === r.timestamp)));
+  ].filter((r, i, all) => !(r.app === false && all.some(a => a.app && !["blocked", "reported"].includes(a.decision) && a.timestamp === r.timestamp)));
   $("history").innerHTML = rows.slice(0, 15).map(r => `<tr>
       <td>${r.timestamp.slice(5, 16)}</td>
       <td>${TYPES[r.txn_type] || r.txn_type}<div class="small">${["card_payment", "income"].includes(r.txn_type) ? r.merchant_category.replace("_", " ") : (r.recipient_id !== "none" ? r.recipient_id : "")} · ${r.city}</div></td>
-      <td class="amt"><span class="${r.decision === "blocked" ? "struck" : ""}">${r.txn_type === "income" ? "+" : "−"}${fmt(r.amount)}</span><br>${r.app ? `<span class="tag ${r.decision}">${r.decision}</span>` : ""}</td>
+      <td class="amt"><span class="${["blocked", "reported"].includes(r.decision) ? "struck" : ""}">${r.txn_type === "income" ? "+" : "−"}${fmt(r.amount)}</span><br>${r.app ? `<span class="tag ${r.decision}">${r.decision}</span>` : ""}</td>
     </tr>`).join("");
 }
 
@@ -214,7 +225,7 @@ function showResult(r) {
   $("result").innerHTML = `<h2>Decision · ${r.model}</h2>
     <div class="verdict ${r.decision}">
       <div class="big">${r.decision === "blocked" ? "⛔ Blocked" : "✓ Approved"}</div>
-      <div>${TYPES[r.txn_type]} of ${fmt(r.amount)} UZS · ${r.timestamp.slice(0, 16)} · ${r.city} · ${r.network === "none" ? "terminal" : r.network}${r.new_device ? " · new device" : ""}</div>
+      <div>${TYPES[r.txn_type]} of ${fmt(r.amount)} UZS · ${r.timestamp.slice(0, 16)} · ${r.city} · ${r.network === "none" ? "terminal" : r.network}${r.new_device ? ` · device ${r.device} (not the client's own)` : ""}</div>
       <div class="meter"><div class="fill" style="width:${pct}%;background:${r.decision === "blocked" ? "var(--bad)" : "var(--ok)"}"></div>
         <div class="thr" style="left:${thr}%"></div></div>
       <div class="small">fraud probability ${r.score.toFixed(3)} · threshold ${r.threshold.toFixed(3)} (the black mark)</div>
@@ -231,7 +242,7 @@ async function send() {
     user_id: user.user_id, txn_type: $("type").value,
     amount: raw === "" || isNaN(Number(raw)) ? raw : Number(raw),  // letters go to the server as they are: it explains the error
     recipient: $("recipient").value, merchant_category: $("category").value,
-    new_merchant: $("newmerchant").checked, online: $("online").checked, new_device: $("newdevice").checked,
+    new_merchant: $("newmerchant").checked, online: $("online").checked, device: $("device").value,
     city: $("city").value, network: $("network").value,
   };
   $("send").disabled = true;
@@ -251,6 +262,19 @@ $("confirm").onclick = async () => {
       <div>${TYPES[r.made.txn_type]} of ${fmt(r.made.amount)} UZS · ${r.made.timestamp.slice(0, 16)} · ${r.made.city}</div>
       <div class="small" style="margin-top:8px">The client confirmed it was them, so the blocked operation was made. New operations go through the model again.</div></div>`;
     await loadUser();
+  } catch (e) { $("error").textContent = e.message; }
+};
+$("notme").onclick = async () => {
+  $("error").textContent = "";
+  try {
+    const r = await api(`/api/users/${user.user_id}/not-me`, {});
+    $("result").innerHTML = `<h2>Decision · reported by the client</h2>
+      <div class="verdict blocked"><div class="big">✗ Cancelled: the client says it was not them</div>
+      <div class="small" style="margin-top:8px">${r.blocked_device
+        ? `Device <b>${r.blocked_device}</b> is blocked: nothing can be done from it any more. The client's own phone works as usual.`
+        : `It came from the client's own phone (remote access?), so the phone is not blocked: that would lock out the client himself.`}</div></div>`;
+    await loadUser();
+    $("device").value = user.devices[0].id;  // back to the client's own phone
   } catch (e) { $("error").textContent = e.message; }
 };
 $("reset").onclick = async () => { try { await api("/api/demo/reset", {}); $("result").innerHTML = '<h2>Decision</h2><p class="small">Demo reset.</p>'; $("error").textContent = ""; await loadUser(true); } catch (e) { $("error").textContent = e.message; } };

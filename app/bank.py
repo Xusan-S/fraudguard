@@ -47,8 +47,11 @@ class Client:
         own = self.history[self.history["txn_type"] != "income"]
         self.home_city = own["city"].mode().iloc[0] if len(own) else "Tashkent"
         devices = own.loc[own["device_id"] != "none", "device_id"]
-        self.own_device = devices.iloc[-1] if len(devices) else f"d{user_id}"
-        self.new_device = f"dnew{user_id}"  # "log in from a new device" in the demo panel
+        # the client's own devices from the history, the one used last first (= his phone)
+        self.own_devices = list(dict.fromkeys(devices.iloc[::-1])) or [f"d{user_id}"]
+        self.own_device = self.own_devices[0]
+        self.app_devices = []         # devices that first appeared in the app: a new phone or an attacker
+        self.blocked_devices = set()  # devices the client reported ("it was not me")
         cards = own[own["txn_type"] == "card_payment"]
         self.merchants = {cat: g["recipient_id"].value_counts().index[0]
                           for cat, g in cards.groupby("merchant_category")}
@@ -64,6 +67,52 @@ class Client:
         """Back to the start of the demo: original history, balance and clock."""
         self.history, self.now = self._start[0].copy(), self._start[1]
         self.activity, self.frozen, self.pending, self._new_ids = [], False, None, 0
+        self.app_devices, self.blocked_devices = [], set()
+
+    def devices(self):
+        """Devices for the demo panel: own ones first, then the ones that appeared in the app."""
+        in_history = set(self.history["device_id"])
+        out = []
+        for i, d in enumerate(self.own_devices):
+            out.append({"id": d, "label": "own phone" if i == 0 else "another own device (used before)",
+                        "blocked": False})
+        for d in self.app_devices:
+            label = ("blocked: client reported fraud" if d in self.blocked_devices
+                     else "added today" if d in in_history else "seen today, nothing went through")
+            out.append({"id": d, "label": label, "blocked": d in self.blocked_devices})
+        return out
+
+    def _device(self, req):
+        """Device of a new operation -> (device id, True if it has to be registered as new)."""
+        choice = (req.get("device") or "").strip() or ("new" if req.get("new_device") else "own")
+        if choice == "own":
+            return self.own_device, False
+        if choice == "new":  # a fresh device every time: a new phone, or an attacker's
+            return self._fresh_id("dnew", set(self.history["device_id"]) | set(self.app_devices)), True
+        if choice in self.blocked_devices:
+            raise BankError(403, f"device {choice} is blocked: the client reported fraud from it")
+        if choice not in self.own_devices and choice not in self.app_devices:
+            raise BankError(404, f"device '{choice}' not found (choose one from the list or 'new')")
+        return choice, False
+
+    def not_me(self):
+        """The client says the blocked operation was NOT them: it is cancelled for good, the account
+        unfreezes, and the device it came from is blocked, unless it is the client's own device
+        (remote access through his own phone: blocking it would lock out the client himself).
+        Returns the blocked device or None."""
+        txn = self.pending
+        if txn is None:
+            raise BankError(400, "there is no blocked operation to report")
+        self.frozen, self.pending = False, None
+        for record in reversed(self.activity):
+            if record["decision"] == "blocked":
+                record["decision"] = "reported"
+                break
+        device = txn["device_id"]
+        if device in self.own_devices:
+            return None
+        self.blocked_devices.add(device)
+        return device
 
     def confirm(self):
         """The client confirms the blocked operation was really them (in a bank: a call to the client).
@@ -135,7 +184,7 @@ class Client:
         network = req.get("network") or "mobile"
         if network not in NETWORKS:
             raise BankError(400, f"unknown network '{network}'")
-        device = self.new_device if req.get("new_device") else self.own_device
+        device, register = self._device(req)
 
         category, recipient = "none", "none"
         if txn_type == "p2p_transfer":
@@ -160,7 +209,9 @@ class Client:
 
         if self.frozen:  # checked last: wrong input still gets its own clear error
             raise BankError(423, "outgoing operations are frozen after a blocked operation: "
-                                 "the client has to confirm it was them")
+                                 "the client has to say whether it was them")
+        if register:  # only now: a refused request must not leave a device behind
+            self.app_devices.append(device)
         return {"timestamp": self.now, "amount": amount, "txn_type": txn_type,
                 "merchant_category": category, "recipient_id": recipient, "device_id": device,
                 "city": city, "network": network, "balance_after": round(self.balance - amount, 2)}
