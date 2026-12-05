@@ -1,3 +1,6 @@
 run_id,date,author,model,data_version,features,params,pr_auc_seen,pr_auc_unseen,recall_fpr1_seen,recall_fpr1_unseen,notes
-gru-2026-12-04-93234,2026-12-04,Xusan,gru,v2,all,seq_len=20;hidden=64;lr=0.001;batch=512,0.9874,0.1156,0.998,0.180,best val PR-AUC 0.9833
-gru_raw-2026-12-04-93499,2026-12-04,Xusan,gru_raw,v2,raw,seq_len=20;hidden=64;lr=0.001;batch=512,0.8981,0.1387,0.916,0.242,best val PR-AUC 0.8529
+gru-2026-12-04-93234,2026-12-04,Xusan,gru,v2,all,seq_len=20;hidden=64;lr=0.001;batch=512,0.9874,0.1156,0.998,0.180,best val PR-AUC 0.9833; OLD v2 data before Andrey's leak fixes (new device + VPN/datacenter; device ids)
+gru_raw-2026-12-04-93499,2026-12-04,Xusan,gru_raw,v2,raw,seq_len=20;hidden=64;lr=0.001;batch=512,0.8981,0.1387,0.916,0.242,best val PR-AUC 0.8529; OLD v2 data before Andrey's leak fixes (new device + VPN/datacenter; device ids)
+rules-2026-12-05,2026-12-05,Andrey,rules,v2,all,hand-set weights (features/explain.py),0.6446,0.0512,0.703,0.119,val PR-AUC 0.5334
+gru-2026-12-05-58124,2026-12-05,Xusan,gru,v2,all,seq_len=20;hidden=64;lr=0.001;batch=512,0.9722,0.1110,0.995,0.175,best val PR-AUC 0.9731
+gru_raw-2026-12-05-58221,2026-12-05,Xusan,gru_raw,v2,raw,seq_len=20;hidden=64;lr=0.001;batch=512,0.8380,0.1175,0.869,0.196,best val PR-AUC 0.8182
