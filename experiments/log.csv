@@ -9,3 +9,7 @@ gru_s2-2026-12-05-58718,2026-12-05,Xusan,gru_s2,v2,all,seq_len=20;hidden=64;lr=0
 gru_raw_s1-2026-12-05-58772,2026-12-05,Xusan,gru_raw_s1,v2,raw,seq_len=20;hidden=64;lr=0.001;batch=512;seed=1,0.8449,0.0665,0.872,0.114,best val PR-AUC 0.7912
 gru_raw_s2-2026-12-05-58866,2026-12-05,Xusan,gru_raw_s2,v2,raw,seq_len=20;hidden=64;lr=0.001;batch=512;seed=2,0.8374,0.1013,0.861,0.170,best val PR-AUC 0.7965
 gru_shuffled-2026-12-05-58993,2026-12-05,Xusan,gru_shuffled,v2,all,seq_len=20;hidden=64;lr=0.001;batch=512;seed=0;shuffled_labels,0.0356,0.0078,0.102,0.002,best val PR-AUC 0.0203
+mlp_h32-2026-12-05-61112,2026-12-05,Amir,mlp_h32,v2,all,hidden=32;lr=0.001;batch=512;l2=1e-05;seed=0,0.9615,0.0898,0.990,0.145,best val PR-AUC 0.9393 at epoch 7
+mlp_h64_32-2026-12-05-61118,2026-12-05,Amir,mlp_h64_32,v2,all,hidden=64-32;lr=0.001;batch=512;l2=1e-05;seed=0,0.9806,0.0790,0.998,0.163,best val PR-AUC 0.9700 at epoch 12
+mlp_h128_64-2026-12-05-61131,2026-12-05,Amir,mlp_h128_64,v2,all,hidden=128-64;lr=0.001;batch=512;l2=1e-05;seed=0,0.9815,0.0899,0.997,0.175,best val PR-AUC 0.9665 at epoch 14
+mlp_h64_32_lr3e-4-2026-12-05-61141,2026-12-05,Amir,mlp_h64_32_lr3e-4,v2,all,hidden=64-32;lr=0.0003;batch=512;l2=1e-05;seed=0,0.9791,0.0760,0.997,0.159,best val PR-AUC 0.9640 at epoch 22
