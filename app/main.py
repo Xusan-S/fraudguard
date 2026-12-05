@@ -1,0 +1,144 @@
+"""FraudGuard mini bank: FastAPI backend + one HTML page.
+
+    uvicorn app.main:app            # from the repository root, then open http://127.0.0.1:8000
+
+Every new operation goes through the selected model (contract 5) and through explain() for the reasons.
+Models are only loaded from artifacts/, nothing is trained here.
+"""
+import os
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Literal, Optional
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, Field
+
+from app.bank import MAX_AMOUNT, STEP, Bank, BankError
+from app.registry import ROOT, Registry
+from features.build import CATEGORIES
+from features.explain import explain
+from simulator.geo import CITY_INFO, NETWORKS
+
+STATIC = Path(__file__).resolve().parent / "static"
+HISTORY_ON_PAGE = 15
+
+
+class TxnRequest(BaseModel):
+    user_id: str
+    txn_type: Literal["card_payment", "p2p_transfer", "cash_withdrawal"]
+    amount: float = Field(gt=0, le=MAX_AMOUNT, allow_inf_nan=False)
+    recipient: Optional[str] = None          # p2p: known recipient id or "new"
+    merchant_category: Optional[str] = None  # card payment
+    new_merchant: bool = False
+    new_device: bool = False                 # demo panel: "log in from a new device"
+    city: Optional[str] = None               # demo panel: where the bank sees the operation
+    network: Optional[str] = None            # demo panel: mobile, home_wifi, vpn, datacenter, ...
+
+
+class ClockRequest(BaseModel):
+    hour: Optional[int] = Field(default=None, ge=0, le=23)
+    days: int = Field(default=0, ge=0, le=30)
+
+
+class ModelRequest(BaseModel):
+    name: str
+
+
+def create_app(bank=None, registry=None):
+    @asynccontextmanager
+    async def lifespan(app):
+        if app.state.bank is None:
+            data = os.environ.get("FRAUDGUARD_DATA", str(ROOT / "data" / "v2"))
+            app.state.bank = Bank.from_folder(data)
+        if app.state.registry is None:
+            app.state.registry = Registry()
+        yield
+
+    app = FastAPI(title="FraudGuard mini bank", lifespan=lifespan)
+    app.state.bank, app.state.registry = bank, registry
+
+    @app.exception_handler(BankError)
+    async def bank_error(request: Request, e: BankError):
+        return JSONResponse(status_code=e.status, content={"error": e.message})
+
+    @app.exception_handler(RequestValidationError)
+    async def bad_input(request: Request, e: RequestValidationError):
+        parts = []
+        for err in e.errors():
+            field = ".".join(str(x) for x in err["loc"] if x != "body") or "request"
+            parts.append(f"{field}: {err['msg']}")
+        return JSONResponse(status_code=400, content={"error": "; ".join(parts)})
+
+    @app.get("/")
+    def page():
+        return FileResponse(STATIC / "index.html")
+
+    @app.get("/api/health")
+    def health():
+        name, _ = app.state.registry.get()
+        return {"status": "ok", "model": name}
+
+    @app.get("/api/options")
+    def options():
+        """Everything the page needs for its selects."""
+        return {"categories": CATEGORIES, "cities": list(CITY_INFO), "networks": NETWORKS,
+                "clients": [c.summary() for c in app.state.bank.clients.values()]}
+
+    @app.get("/api/users/{user_id}")
+    def user(user_id: str):
+        c = app.state.bank.client(user_id)
+        past = c.history.tail(HISTORY_ON_PAGE).iloc[::-1]
+        history = [{"timestamp": str(r.timestamp), "txn_type": r.txn_type, "amount": r.amount,
+                    "merchant_category": r.merchant_category, "recipient_id": r.recipient_id,
+                    "city": r.city} for r in past.itertuples()]
+        return {**c.summary(), "now": str(c.now), "home_city": c.home_city,
+                "recipients": c.recipients(), "merchants": c.merchants,
+                "history": history, "activity": c.activity[::-1][:HISTORY_ON_PAGE]}
+
+    @app.post("/api/users/{user_id}/clock")
+    def clock(user_id: str, req: ClockRequest):
+        c = app.state.bank.client(user_id)
+        with app.state.bank.lock:
+            c.set_clock(req.hour, req.days)
+        return {"now": str(c.now)}
+
+    @app.get("/api/models")
+    def models():
+        return app.state.registry.describe()
+
+    @app.post("/api/model")
+    def select_model(req: ModelRequest):
+        try:
+            app.state.registry.select(req.name)
+        except KeyError as e:
+            raise BankError(400, f"model '{req.name}' is not available: {e.args[0]}")
+        return app.state.registry.describe()
+
+    @app.post("/api/transactions")
+    def new_transaction(req: TxnRequest):
+        bank = app.state.bank
+        c = bank.client(req.user_id)
+        name, scorer = app.state.registry.get()
+        with bank.lock:
+            txn = c.build_txn(req.model_dump())
+            score = float(scorer.score(c.history, txn))
+            blocked = score > scorer.threshold
+            reasons = explain(c.history, txn)
+            record = {"timestamp": str(txn["timestamp"]), "txn_type": txn["txn_type"],
+                      "amount": txn["amount"], "recipient_id": txn["recipient_id"],
+                      "merchant_category": txn["merchant_category"], "city": txn["city"],
+                      "network": txn["network"], "new_device": req.new_device,
+                      "decision": "blocked" if blocked else "approved", "score": round(score, 4),
+                      "threshold": round(float(scorer.threshold), 4), "model": name, "reasons": reasons}
+            if not blocked:
+                c.commit(txn)
+            c.activity.append(record)
+            c.now += STEP
+        return {**record, "balance": c.balance, "now": str(c.now)}
+
+    return app
+
+
+app = create_app()
