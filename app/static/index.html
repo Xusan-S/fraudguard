@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FraudGuard · mini bank</title>
+<style>
+  :root { --bg:#f4f5f7; --card:#fff; --ink:#1d2433; --muted:#6b7385; --line:#e3e6ec;
+          --ok:#1f8f5a; --okbg:#e6f5ed; --bad:#c8372d; --badbg:#fcebea; --accent:#2f5bd3; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; align-items:center; gap:16px; padding:14px 24px; background:var(--ink); color:#fff; }
+  header h1 { font-size:18px; margin:0; font-weight:600; }
+  header .sp { flex:1; }
+  header select { font:inherit; padding:5px 8px; border-radius:6px; border:0; width:auto; }
+  main { display:grid; grid-template-columns: 360px 1fr 300px; gap:18px; padding:18px 24px; max-width:1400px; margin:auto; }
+  @media (max-width:1100px) { main { grid-template-columns:1fr; } }
+  .box { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .box h2 { font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:0 0 12px; }
+  .bankcard { background:linear-gradient(135deg,#2f5bd3,#1d2433); color:#fff; border-radius:14px; padding:18px; margin-bottom:14px; }
+  .bankcard .num { font-family:ui-monospace,monospace; letter-spacing:.08em; opacity:.85; }
+  .bankcard .bal { font-size:26px; font-weight:600; margin-top:14px; }
+  .bankcard .who { opacity:.8; font-size:13px; }
+  label { display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; }
+  input, select { width:100%; font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  .row { display:flex; gap:8px; } .row > * { flex:1; }
+  button { font:inherit; padding:9px 14px; border-radius:8px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); width:100%; margin-top:14px; font-weight:600; }
+  button:disabled { opacity:.5; cursor:default; }
+  .check { display:flex; align-items:center; gap:8px; margin-top:10px; font-size:14px; }
+  .check input { width:auto; }
+  #result { min-height:150px; }
+  .verdict { border-radius:12px; padding:16px; }
+  .verdict.approved { background:var(--okbg); } .verdict.blocked { background:var(--badbg); }
+  .verdict .big { font-size:24px; font-weight:700; }
+  .approved .big { color:var(--ok); } .blocked .big { color:var(--bad); }
+  .meter { position:relative; height:10px; background:#fff; border-radius:5px; margin:10px 0 4px; overflow:hidden; }
+  .meter .fill { height:100%; }
+  .meter .thr { position:absolute; top:-2px; width:2px; height:14px; background:var(--ink); }
+  .small { font-size:13px; color:var(--muted); }
+  ul.reasons { margin:8px 0 0; padding-left:20px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  td { padding:7px 4px; border-bottom:1px solid var(--line); vertical-align:top; }
+  td.amt { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .tag { display:inline-block; font-size:11px; padding:1px 6px; border-radius:4px; font-weight:600; }
+  .tag.approved { background:var(--okbg); color:var(--ok); } .tag.blocked { background:var(--badbg); color:var(--bad); }
+  .clock { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .btns { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; } .btns button { flex:1; padding:6px; font-size:13px; }
+  .err { color:var(--bad); margin-top:10px; font-size:14px; min-height:20px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>FraudGuard · mini bank</h1>
+  <span class="sp"></span>
+  <span>Client</span><select id="client"></select>
+  <span>Model</span><select id="model"></select>
+</header>
+
+<main>
+  <section>
+    <div class="bankcard">
+      <div class="num" id="cardnum">8600 **** **** ****</div>
+      <div class="bal" id="balance">—</div>
+      <div class="who" id="who"></div>
+    </div>
+    <div class="box">
+      <h2>New operation</h2>
+      <label for="type">Type</label>
+      <select id="type">
+        <option value="p2p_transfer">Transfer to a person</option>
+        <option value="card_payment">Card payment</option>
+        <option value="cash_withdrawal">Cash withdrawal (ATM)</option>
+      </select>
+      <div id="p2p">
+        <label for="recipient">Recipient</label>
+        <select id="recipient"></select>
+      </div>
+      <div id="card" hidden>
+        <label for="category">Merchant category</label>
+        <select id="category"></select>
+        <div class="check"><input type="checkbox" id="newmerchant"><span>a shop this client never paid before</span></div>
+      </div>
+      <label for="amount">Amount, UZS</label>
+      <input id="amount" inputmode="decimal" placeholder="e.g. 150000">
+      <div class="row" style="margin-top:6px">
+        <button type="button" data-share="0.1">10%</button>
+        <button type="button" data-share="0.5">50%</button>
+        <button type="button" data-share="0.95">95%</button>
+      </div>
+      <button class="primary" id="send">Send</button>
+      <div class="err" id="error"></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="box" id="result"><h2>Decision</h2><p class="small">Make an operation to see what the model decides.</p></div>
+    <div class="box" style="margin-top:18px">
+      <h2>Recent operations</h2>
+      <table id="history"></table>
+    </div>
+  </section>
+
+  <section>
+    <div class="box">
+      <h2>Demo conditions</h2>
+      <div class="small">Bank time</div>
+      <div class="clock" id="now">—</div>
+      <div class="btns">
+        <button data-hour="3">03:00</button><button data-hour="9">09:00</button>
+        <button data-hour="14">14:00</button><button data-hour="22">22:00</button>
+        <button data-days="1">+1 day</button>
+      </div>
+      <div class="check"><input type="checkbox" id="newdevice"><span>log in from a new device</span></div>
+      <label for="city">City (where the bank sees the operation)</label>
+      <select id="city"></select>
+      <label for="network">Network</label>
+      <select id="network"></select>
+      <p class="small">Time moves 2 minutes after every operation, so several quick operations look like a burst.</p>
+    </div>
+    <div class="box" style="margin-top:18px">
+      <h2>Models</h2>
+      <div id="models" class="small"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmt = x => Number(x).toLocaleString("en-US", {maximumFractionDigits: 0});
+const TYPES = {p2p_transfer: "Transfer", card_payment: "Card payment", cash_withdrawal: "Cash", income: "Income"};
+let user = null;
+
+async function api(path, body) {
+  const opts = body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)};
+  const r = await fetch(path, opts);
+  const data = await r.json().catch(() => ({error: `server error ${r.status}`}));
+  if (!r.ok) throw new Error(data.error || data.detail || `error ${r.status}`);
+  return data;
+}
+
+function fill(select, items, value) {
+  select.innerHTML = items.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
+  if (value !== undefined) select.value = value;
+}
+
+async function loadOptions() {
+  const o = await api("/api/options");
+  fill($("client"), o.clients.map(c => [c.user_id, c.name]));
+  fill($("category"), o.categories.map(c => [c, c.replace("_", " ")]));
+  fill($("city"), o.cities.map(c => [c, c]));
+  fill($("network"), o.networks.map(n => [n, n.replace("_", " ")]), "mobile");
+  await loadModels();
+  await loadUser(true);
+}
+
+async function loadModels(list) {
+  list = list || await api("/api/models");
+  fill($("model"), list.filter(m => m.available).map(m => [m.name, m.label]), (list.find(m => m.selected) || {}).name);
+  $("models").innerHTML = list.map(m => `<div>${m.available ? "●" : "○"} <b>${m.label}</b> — ` +
+    (m.available ? `threshold ${m.threshold.toFixed(3)}` : `not available (${m.error})`) + `</div>`).join("");
+}
+
+async function loadUser(newClient = false) {
+  user = await api(`/api/users/${$("client").value}`);
+  $("cardnum").textContent = user.card;
+  $("balance").textContent = `${fmt(user.balance)} UZS`;
+  $("who").textContent = `${user.name} · home city ${user.home_city}`;
+  $("now").textContent = user.now.slice(0, 16);
+  if (newClient) { $("city").value = user.home_city; $("newdevice").checked = false; $("network").value = "mobile"; }
+  fill($("recipient"), [["new", "➕ New recipient"], ...user.recipients.map(r => [r, `${r} (known)`])]);
+  const rows = [
+    ...user.activity.map(a => ({...a, app: true})),
+    ...user.history.map(h => ({...h, decision: "approved", app: false})),
+  ].filter((r, i, all) => !(r.app === false && all.some(a => a.app && a.decision === "approved" && a.timestamp === r.timestamp)));
+  $("history").innerHTML = rows.slice(0, 15).map(r => `<tr>
+      <td>${r.timestamp.slice(5, 16)}</td>
+      <td>${TYPES[r.txn_type] || r.txn_type}<div class="small">${r.txn_type === "card_payment" ? r.merchant_category : (r.recipient_id !== "none" ? r.recipient_id : "")} · ${r.city}</div></td>
+      <td class="amt">${r.txn_type === "income" ? "+" : "−"}${fmt(r.amount)}<br>${r.app ? `<span class="tag ${r.decision}">${r.decision}</span>` : ""}</td>
+    </tr>`).join("");
+}
+
+function showResult(r) {
+  const pct = Math.min(100, r.score * 100), thr = r.threshold * 100;
+  $("result").innerHTML = `<h2>Decision · ${r.model}</h2>
+    <div class="verdict ${r.decision}">
+      <div class="big">${r.decision === "blocked" ? "⛔ Blocked" : "✓ Approved"}</div>
+      <div>${TYPES[r.txn_type]} of ${fmt(r.amount)} UZS · ${r.timestamp.slice(0, 16)} · ${r.city} · ${r.network === "none" ? "terminal" : r.network}${r.new_device ? " · new device" : ""}</div>
+      <div class="meter"><div class="fill" style="width:${pct}%;background:${r.decision === "blocked" ? "var(--bad)" : "var(--ok)"}"></div>
+        <div class="thr" style="left:${thr}%"></div></div>
+      <div class="small">fraud probability ${r.score.toFixed(3)} · threshold ${r.threshold.toFixed(3)} (the black mark)</div>
+      ${r.reasons.length ? `<ul class="reasons">${r.reasons.map(x => `<li>${x}</li>`).join("")}</ul>`
+                         : `<div class="small" style="margin-top:8px">Nothing unusual for this client.</div>`}
+    </div>`;
+}
+
+async function send() {
+  $("error").textContent = "";
+  const raw = $("amount").value.trim().replace(/[\s,]/g, "");
+  const body = {
+    user_id: user.user_id, txn_type: $("type").value,
+    amount: raw === "" || isNaN(Number(raw)) ? raw : Number(raw),  // letters go to the server as they are: it explains the error
+    recipient: $("recipient").value, merchant_category: $("category").value,
+    new_merchant: $("newmerchant").checked, new_device: $("newdevice").checked,
+    city: $("city").value, network: $("network").value,
+  };
+  $("send").disabled = true;
+  try { showResult(await api("/api/transactions", body)); await loadUser(); }
+  catch (e) { $("error").textContent = e.message; }
+  finally { $("send").disabled = false; }
+}
+
+$("type").onchange = () => { $("p2p").hidden = $("type").value !== "p2p_transfer"; $("card").hidden = $("type").value !== "card_payment"; };
+$("client").onchange = () => loadUser(true).catch(e => $("error").textContent = e.message);
+$("model").onchange = async () => { try { await loadModels(await api("/api/model", {name: $("model").value})); } catch (e) { $("error").textContent = e.message; } };
+$("send").onclick = send;
+document.querySelectorAll("[data-share]").forEach(b => b.onclick = () => $("amount").value = Math.floor(user.balance * b.dataset.share));
+document.querySelectorAll("[data-hour],[data-days]").forEach(b => b.onclick = async () => {
+  const body = b.dataset.hour ? {hour: Number(b.dataset.hour)} : {days: Number(b.dataset.days)};
+  try { await api(`/api/users/${user.user_id}/clock`, body); await loadUser(); } catch (e) { $("error").textContent = e.message; }
+});
+loadOptions().catch(e => $("error").textContent = e.message);
+</script>
+</body>
+</html>

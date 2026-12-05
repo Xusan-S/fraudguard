@@ -34,3 +34,27 @@ python -m features.build              # writes data/v2/features.parquet
 ```
 
 Data is not committed: everyone generates the same data with this command. Columns and options: `simulator/README.md`.
+
+## Mini bank app
+
+```bash
+python -m simulator.generate          # demo clients come from data/v2 (honest test_seen users)
+python -m models.rules --version v2   # artifacts/rules.json, until the trained models are in artifacts/
+uvicorn app.main:app                  # then open http://127.0.0.1:8000
+```
+
+The app loads every model it finds in `artifacts/` (contract 5: `load(path)` and `.score(history, txn)`)
+and never trains anything. Models with no file are shown as unavailable. Pick the start model with
+`FRAUDGUARD_MODEL=gru uvicorn app.main:app`.
+
+| File | Model |
+| --- | --- |
+| `artifacts/rules.json` | Rules (`models.rules`) |
+| `artifacts/logreg.pkl`, `artifacts/tree.pkl` | Logistic regression, decision tree (`models.classic`) |
+| `artifacts/mlp.npz` | MLP (`models.mlp_numpy`) |
+| `artifacts/gru.pt` | GRU (`models.gru_scorer`) |
+
+API: `POST /api/transactions` (new operation -> decision, fraud probability, up to 3 reasons),
+`GET /api/users/{id}` (balance and history), `POST /api/users/{id}/clock` (demo time),
+`GET /api/models`, `POST /api/model` (choose the model). Wrong input gets a 400/404 with a clear
+message and does not stop the server. State is kept in memory: a restart brings the demo back to its start.
