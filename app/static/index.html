@@ -47,6 +47,7 @@
   .clock { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; }
   .btns { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; } .btns button { flex:1; padding:6px; font-size:13px; }
   .tag.received { background:#e8eefc; color:var(--accent); }
+  .tag.confirmed { background:var(--okbg); color:var(--ok); }
   .struck { text-decoration:line-through; color:var(--muted); }
   .frozen { background:var(--badbg); border:1px solid #f2c4c0; border-radius:12px; padding:12px 14px; margin-bottom:14px; font-size:14px; }
   .frozen button { margin-top:8px; width:100%; background:#fff; }
@@ -74,7 +75,7 @@
     <div class="frozen" id="frozen" hidden>
       <b>Outgoing operations are frozen.</b> The last operation was blocked; the bank waits for the
       client to confirm it was them (in real life: a call from the bank).
-      <button id="confirm">Client confirms: it was me</button>
+      <button id="confirm">Client confirms: it was me (make the operation)</button>
     </div>
     <div class="box">
       <h2>New operation</h2>
@@ -193,7 +194,9 @@ async function loadUser(newClient = false) {
   $("who").textContent = `${user.name} · home city ${user.home_city}`;
   $("now").textContent = user.now.slice(0, 16);
   if (newClient) { $("city").value = user.home_city; $("newdevice").checked = false; $("network").value = "mobile"; }
+  const keep = newClient ? "new" : $("recipient").value;  // the chosen recipient stays chosen after sending
   fill($("recipient"), [["new", "➕ New recipient"], ...user.recipients.map(r => [r, r.startsWith("pnew") ? `${r} (new today)` : `${r} (known)`])]);
+  if ([...$("recipient").options].some(o => o.value === keep)) $("recipient").value = keep;
   $("frozen").hidden = !user.frozen;
   const rows = [
     ...user.activity.map(a => ({...a, app: true})),
@@ -239,7 +242,17 @@ async function send() {
 
 $("type").onchange = () => { $("p2p").hidden = $("type").value !== "p2p_transfer"; $("card").hidden = $("type").value !== "card_payment"; };
 $("category").onchange = () => { $("onlinebox").hidden = !either.includes($("category").value); if ($("onlinebox").hidden) $("online").checked = false; };
-$("confirm").onclick = async () => { try { await api(`/api/users/${user.user_id}/confirm`, {}); await loadUser(); } catch (e) { $("error").textContent = e.message; } };
+$("confirm").onclick = async () => {
+  $("error").textContent = "";
+  try {
+    const r = await api(`/api/users/${user.user_id}/confirm`, {});
+    if (r.made) $("result").innerHTML = `<h2>Decision · confirmed by the client</h2>
+      <div class="verdict approved"><div class="big">✓ Made after confirmation</div>
+      <div>${TYPES[r.made.txn_type]} of ${fmt(r.made.amount)} UZS · ${r.made.timestamp.slice(0, 16)} · ${r.made.city}</div>
+      <div class="small" style="margin-top:8px">The client confirmed it was them, so the blocked operation was made. New operations go through the model again.</div></div>`;
+    await loadUser();
+  } catch (e) { $("error").textContent = e.message; }
+};
 $("reset").onclick = async () => { try { await api("/api/demo/reset", {}); $("result").innerHTML = '<h2>Decision</h2><p class="small">Demo reset.</p>'; $("error").textContent = ""; await loadUser(true); } catch (e) { $("error").textContent = e.message; } };
 $("receive").onclick = async () => {
   $("error").textContent = "";
