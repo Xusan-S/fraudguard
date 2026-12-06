@@ -27,7 +27,7 @@ def main(version, models, data_dir="data", pred_dir="predictions"):
     for df in (txns, feats):
         df["txn_id"] = df["txn_id"].astype(str)
 
-    rows = []
+    rows, firsts, honest_new_users = [], [], set()
     for model in models:
         # exact threshold from val (main_<version>.csv keeps it rounded to 4 digits, and for the tree
         # thousands of operations sit exactly at the threshold, so rounding flips them to "blocked")
@@ -40,7 +40,15 @@ def main(version, models, data_dir="data", pred_dir="predictions"):
         d["blocked"] = d["score"] > thr
         share = d["amount"] / (d["balance_after"] + d["amount"]).clip(lower=1)
         d["size"] = pd.cut(share, [0, 0.1, 0.3, 1.01], labels=["<10%", "10-30%", ">30%"])
-        honest = d[d["is_fraud"] == 0]
+        honest = d[d["is_fraud"] == 0].sort_values(["user_id", "timestamp"]).copy()
+        # per client: is this the client's 1st, 2nd, ... honest transfer to a new person in the data?
+        honest["nth"] = honest.groupby("user_id").cumcount() + 1
+        honest_new_users.update(honest["user_id"].astype(str))
+        honest["nth"] = honest["nth"].map(lambda k: "1st" if k == 1 else ("2nd" if k == 2 else "3rd+"))
+        for (persona, nth), g in honest.groupby(["persona", "nth"]):
+            firsts.append({"model": model, "persona": persona, "nth": nth, "n": len(g),
+                           "blocked": g["blocked"].mean(),
+                           "blocked_small": g.loc[g["size"] == "<10%", "blocked"].mean()})
         for (persona, size), g in honest.groupby(["persona", "size"], observed=True):
             rows.append({"model": model, "persona": persona, "size": size,
                          "n_honest": len(g), "blocked": g["blocked"].mean()})
@@ -57,6 +65,23 @@ def main(version, models, data_dir="data", pred_dir="predictions"):
     print(table[["n"] + models].round(3).to_string())
     os.makedirs("evaluation/results", exist_ok=True)
     table.to_csv(f"evaluation/results/new_recipient_by_persona_{version}.csv")
+
+    # The same transfers, but split by how many times the client had already sent money to new people.
+    # Per-transfer averages are dominated by clients who do this often; the demo shows one client.
+    f = pd.DataFrame(firsts)
+    by_nth = f.pivot_table(index=["persona", "nth"], columns="model", values="blocked")
+    by_nth.insert(0, "n", f.groupby(["persona", "nth"])["n"].first())
+    small = f.pivot_table(index=["persona", "nth"], columns="model", values="blocked_small")
+    users = pd.Series(labels.loc[labels["split"] == "test_seen", "user_id"].astype(str).unique())
+    did = set(honest_new_users)
+    who = pd.DataFrame({"persona": users.map(personas), "sent_to_new": users.isin(did)})
+    print("\nClients in test_seen: how many ever sent money to a new person (honestly)")
+    print(who.groupby("persona")["sent_to_new"].agg(clients="size", share_ever="mean").round(3).to_string())
+    print("\nSame honest transfers to a NEW recipient, by which one it is for the client (all sizes)")
+    print(by_nth[["n"] + models].round(3).to_string())
+    print("\nOnly small ones (< 10% of balance)")
+    print(small[models].round(3).to_string())
+    by_nth.to_csv(f"evaluation/results/new_recipient_by_nth_{version}.csv")
 
 
 if __name__ == "__main__":
