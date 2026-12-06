@@ -93,6 +93,9 @@ python -m models.classic --version v2      # logreg + tree, experiments E3 and E
                                            # -> artifacts/logreg.pkl, artifacts/tree.pkl, predictions/, rows in experiments/log.csv
 python -m evaluation.evaluate --version v2 --models rules logreg tree mlp gru_s2
                                            # -> evaluation/results/main_v2.csv, by_scenario_v2.csv, false_blocks_by_anomaly_v2.csv
+python -m evaluation.report --version v2 --models rules logreg tree mlp gru_s2:GRU
+                                           # slide 6: comparison table (val PR-AUC used for selection + test metrics,
+                                           # "always honest" baseline) and 3 charts -> evaluation/results/final/
 ```
 
 Every model saves `predictions/<model>_<version>_<split>.csv` (columns `txn_id, score`) for `val`, `test_seen`
@@ -112,3 +115,7 @@ python -m simulator.generate --no-normal-anomalies --version v2_no_anomalies
 python -m features.build --version v2_no_anomalies
 python -m evaluation.e2_anomalies          # -> evaluation/results/e2/e2_summary.csv, rows E2-* in experiments/log.csv
 ```
+
+In `e2_summary.csv` the columns without a prefix use the threshold chosen on v2 val for both models (only the
+training data differs); the `own_thr_*` columns use each model's own val, as it would really be tuned: a model
+trained without honest anomalies is also tuned without them, so its 1% promise breaks on real data.
