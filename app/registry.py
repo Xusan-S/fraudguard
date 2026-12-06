@@ -21,7 +21,7 @@ MODELS = {
     "mlp": ("models.mlp_numpy", "artifacts/mlp.npz", "MLP (our NumPy network)"),
     "gru": ("models.gru_scorer", "artifacts/gru.pt", "GRU (history of operations)"),
 }
-DEFAULT_ORDER = ["logreg", "rules"]  # which model is selected at start; FRAUDGUARD_MODEL overrides
+DEFAULT_ORDER = ["gru", "logreg", "rules"]  # start model: the final one (GRU, chosen on val); FRAUDGUARD_MODEL overrides
 
 
 class Registry:
