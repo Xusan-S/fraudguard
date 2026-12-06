@@ -216,3 +216,26 @@ def test_a_device_added_in_the_app_can_be_chosen_again(client):
     again = client.post("/api/transactions", json={**body, "device": first["device"]}).json()
     assert again["device"] == first["device"]
     assert first["device"] in [d["id"] for d in client.get(f"/api/users/{uid}").json()["devices"]]
+
+
+def test_attack_replay(client):
+    scenarios = client.get("/api/demo/scenarios").json()
+    assert scenarios, "the test data has attacked users in test_seen / test_unseen"
+    name = scenarios[0]["scenario"]
+    r = client.post(f"/api/demo/replay/{name}?victim=0")
+    assert r.status_code == 200
+    body = r.json()
+    attack = [s for s in body["steps"] if s["attacker"] and s["txn_type"] != "income"]
+    assert len(attack) == body["attack_steps"] > 0
+    scored = [s for s in attack if s["decision"] in ("approved", "blocked")]
+    if body["caught_at"] is None:
+        assert all(s["decision"] == "approved" for s in attack)
+    else:  # everything after the block is not attempted: the account is frozen
+        assert scored[-1]["decision"] == "blocked" and len(scored) == body["caught_at"]
+        assert all(s["decision"] == "not attempted" for s in attack[body["caught_at"]:])
+        assert client.get(f"/api/users/{body['user_id']}").json()["frozen"]
+    # the victim never carries labels into the app
+    victim = client.app.state.bank.client(body["user_id"])
+    assert list(victim.history.columns) == INPUT_COLUMNS
+    assert client.post("/api/demo/replay/no_such_scenario").status_code == 404
+    assert client.post(f"/api/demo/replay/{name}?victim=99").status_code == 400

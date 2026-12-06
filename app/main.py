@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from app.bank import EITHER_CATEGORIES, INCOME_KINDS, MAX_AMOUNT, STEP, Bank, BankError
 from app.registry import ROOT, Registry
+from app.replay import SCENARIOS, play
 from features.build import CATEGORIES
 from features.explain import explain
 from simulator.geo import CITY_INFO, NETWORKS
@@ -167,6 +168,30 @@ def create_app(bank=None, registry=None):
             for c in clients:
                 c.reset()
         return {"reset": [c.user_id for c in clients]}
+
+    @app.get("/api/demo/scenarios")
+    def scenarios():
+        bank = app.state.bank
+        return [{"scenario": name, "description": SCENARIOS.get(name, ("", False))[0],
+                 "hidden_from_training": SCENARIOS.get(name, ("", False))[1], "victims": len(found)}
+                for name, found in sorted(bank.replays.items(),
+                                          key=lambda kv: (SCENARIOS.get(kv[0], ("", True))[1], kv[0]))]
+
+    @app.post("/api/demo/replay/{scenario}")
+    def replay(scenario: str, victim: int = 0):
+        """Plays the scenario on a fresh copy of the victim through the selected model.
+        The victim appears in the client list, so the page can show the result and the history."""
+        bank = app.state.bank
+        found = bank.replays.get(scenario)
+        if not found:
+            raise BankError(404, f"no scenario '{scenario}' in the test data")
+        if not 0 <= victim < len(found):
+            raise BankError(400, f"victim must be 0..{len(found) - 1}")
+        name, scorer = app.state.registry.get()
+        with bank.lock:
+            client, result = play(found[victim], scorer, name)
+            bank.clients[client.user_id] = client
+        return {**result, "client": client.summary()}
 
     @app.get("/api/models")
     def models():

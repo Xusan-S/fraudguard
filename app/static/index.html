@@ -49,6 +49,13 @@
   .tag.received { background:#e8eefc; color:var(--accent); }
   .tag.confirmed { background:var(--okbg); color:var(--ok); }
   .tag.reported { background:#fff1e6; color:#b54708; }
+  .tag.own-operation { background:#f0f1f4; color:var(--muted); }
+  .tag.not-attempted { background:#f0f1f4; color:var(--muted); }
+  table.steps td { font-size:13px; }
+  tr.own td { color:var(--muted); font-size:12px; }
+  .summary { border-radius:12px; padding:14px 16px; margin-bottom:10px; }
+  .summary.caught { background:var(--okbg); } .summary.missed { background:var(--badbg); }
+  .summary .big { font-size:20px; font-weight:700; }
   .frozen .two { display:flex; gap:8px; } .frozen .two button { flex:1; }
   .struck { text-decoration:line-through; color:var(--muted); }
   .frozen { background:var(--badbg); border:1px solid #f2c4c0; border-radius:12px; padding:12px 14px; margin-bottom:14px; font-size:14px; }
@@ -149,6 +156,17 @@
       <p class="small">Time moves 2 minutes after every operation, so several quick operations look like a burst.</p>
     </div>
     <div class="box" style="margin-top:18px">
+      <h2>Play an attack</h2>
+      <label for="scenario">Scenario (from the test data)</label>
+      <select id="scenario"></select>
+      <div class="small" id="scenariodesc" style="margin-top:6px"></div>
+      <label for="victim">Victim</label>
+      <select id="victim"></select>
+      <button class="primary" id="play">Play through the selected model</button>
+      <p class="small">The victim's real history up to the attack, then every operation of the attack in order.
+        The first block freezes the account and the attack stops.</p>
+    </div>
+    <div class="box" style="margin-top:18px">
       <h2>Models</h2>
       <div id="models" class="small"></div>
     </div>
@@ -159,7 +177,7 @@
 const $ = id => document.getElementById(id);
 const fmt = x => Number(x).toLocaleString("en-US", {maximumFractionDigits: 0});
 const TYPES = {p2p_transfer: "Transfer", card_payment: "Card payment", cash_withdrawal: "Cash", income: "Income"};
-let user = null, either = [];
+let user = null, either = [], scenarios = [];
 
 async function api(path, body) {
   const opts = body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)};
@@ -182,6 +200,9 @@ async function loadOptions() {
   fill($("network"), o.networks.map(n => [n, n.replace("_", " ")]), "mobile");
   fill($("incomekind"), o.income_kinds.map(k => [k, k.replace("_", " ")]));
   either = o.either_categories;
+  scenarios = await api("/api/demo/scenarios");
+  fill($("scenario"), scenarios.map(s => [s.scenario, s.scenario.replaceAll("_", " ") + (s.hidden_from_training ? " (never seen in training)" : "")]));
+  showScenario();
   await loadModels();
   await loadUser(true);
 }
@@ -216,8 +237,37 @@ async function loadUser(newClient = false) {
   $("history").innerHTML = rows.slice(0, 15).map(r => `<tr>
       <td>${r.timestamp.slice(5, 16)}</td>
       <td>${TYPES[r.txn_type] || r.txn_type}<div class="small">${["card_payment", "income"].includes(r.txn_type) ? r.merchant_category.replace("_", " ") : (r.recipient_id !== "none" ? r.recipient_id : "")} · ${r.city}</div></td>
-      <td class="amt"><span class="${["blocked", "reported"].includes(r.decision) ? "struck" : ""}">${r.txn_type === "income" ? "+" : "−"}${fmt(r.amount)}</span><br>${r.app ? `<span class="tag ${r.decision}">${r.decision}</span>` : ""}</td>
+      <td class="amt"><span class="${["blocked", "reported"].includes(r.decision) ? "struck" : ""}">${r.txn_type === "income" ? "+" : "−"}${fmt(r.amount)}</span><br>${r.app ? `<span class="tag ${r.decision.replace(" ", "-")}">${r.decision}</span>` : ""}</td>
     </tr>`).join("");
+}
+
+function showScenario() {
+  const s = scenarios.find(x => x.scenario === $("scenario").value);
+  if (!s) return;
+  $("scenariodesc").textContent = s.description;
+  fill($("victim"), [...Array(s.victims).keys()].map(i => [i, `victim ${i + 1}`]));
+}
+
+function showReplay(r) {
+  const attack = r.steps.filter(s => s.attacker && s.txn_type !== "income");
+  const caught = r.caught_at !== null;
+  let own = 0, rows = "";
+  for (const s of r.steps) {
+    if (!s.attacker) { own++; continue; }
+    if (own) { rows += `<tr class="own"><td colspan="4">+ ${own} of the client's own operation${own > 1 ? "s" : ""}</td></tr>`; own = 0; }
+    rows += `<tr><td>${s.timestamp.slice(5, 16)}</td>
+      <td>${TYPES[s.txn_type] || s.txn_type}<div class="small">${s.txn_type === "card_payment" ? s.merchant_category : (s.recipient_id !== "none" ? s.recipient_id : s.merchant_category)} · ${s.city} · ${s.network === "none" ? "terminal" : s.network}</div>
+        ${s.reasons && s.reasons.length && s.decision === "blocked" ? `<div class="small">${s.reasons.join("; ")}</div>` : ""}</td>
+      <td class="amt"><span class="${s.decision === "blocked" ? "struck" : ""}">${s.txn_type === "income" ? "+" : "−"}${fmt(s.amount)}</span></td>
+      <td><span class="tag ${s.decision.replace(" ", "-")}">${s.decision}</span>${s.score !== undefined ? `<div class="small">p=${s.score.toFixed(3)}</div>` : ""}</td></tr>`;
+  }
+  $("result").innerHTML = `<h2>Attack replay · ${r.model}</h2>
+    <div class="summary ${caught ? "caught" : "missed"}">
+      <div class="big">${caught ? `⛔ Caught at step ${r.caught_at} of ${r.attack_steps}` : `✗ Not caught: all ${r.attack_steps} steps went through`}</div>
+      <div>${r.scenario.replaceAll("_", " ")}${r.hidden_from_training ? " — never seen in training" : ""} · victim ${r.user_id} · threshold ${r.threshold.toFixed(3)}</div>
+      <div>money lost ${fmt(r.money_lost)} UZS · saved ${fmt(r.money_saved)} UZS</div>
+    </div>
+    <table class="steps">${rows}</table>`;
 }
 
 function showResult(r) {
@@ -253,6 +303,18 @@ async function send() {
 
 $("type").onchange = () => { $("p2p").hidden = $("type").value !== "p2p_transfer"; $("card").hidden = $("type").value !== "card_payment"; };
 $("category").onchange = () => { $("onlinebox").hidden = !either.includes($("category").value); if ($("onlinebox").hidden) $("online").checked = false; };
+$("scenario").onchange = showScenario;
+$("play").onclick = async () => {
+  $("error").textContent = ""; $("play").disabled = true;
+  try {
+    const r = await api(`/api/demo/replay/${$("scenario").value}?victim=${$("victim").value}`, {});
+    const o = await api("/api/options");
+    fill($("client"), o.clients.map(c => [c.user_id, c.name]), r.client.user_id);
+    await loadUser(true);
+    showReplay(r);
+  } catch (e) { $("error").textContent = e.message; }
+  finally { $("play").disabled = false; }
+};
 $("confirm").onclick = async () => {
   $("error").textContent = "";
   try {
