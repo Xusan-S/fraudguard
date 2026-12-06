@@ -1,0 +1,43 @@
+|--- device_age_days <= 0.16
+|   |--- n_txn_30d <= 18.50
+|   |   |--- city_is_new <= 0.50
+|   |   |   |--- log_income_24h <= 17.18
+|   |   |   |   |--- truncated branch of depth 5
+|   |   |   |--- log_income_24h >  17.18
+|   |   |   |   |--- truncated branch of depth 3
+|   |   |--- city_is_new >  0.50
+|   |   |   |--- class: 1
+|   |--- n_txn_30d >  18.50
+|   |   |--- log_minutes_since_prev <= 3.76
+|   |   |   |--- net_home_wifi <= 0.50
+|   |   |   |   |--- truncated branch of depth 5
+|   |   |   |--- net_home_wifi >  0.50
+|   |   |   |   |--- truncated branch of depth 2
+|   |   |--- log_minutes_since_prev >  3.76
+|   |   |   |--- city_is_new <= 0.50
+|   |   |   |   |--- truncated branch of depth 5
+|   |   |   |--- city_is_new >  0.50
+|   |   |   |   |--- truncated branch of depth 5
+|--- device_age_days >  0.16
+|   |--- amount_vs_income_24h <= 0.32
+|   |   |--- amount_vs_median_30d <= 540.34
+|   |   |   |--- log_income_1h <= 14.62
+|   |   |   |   |--- truncated branch of depth 5
+|   |   |   |--- log_income_1h >  14.62
+|   |   |   |   |--- truncated branch of depth 5
+|   |   |--- amount_vs_median_30d >  540.34
+|   |   |   |--- n_txn_24h <= 0.50
+|   |   |   |   |--- class: 0
+|   |   |   |--- n_txn_24h >  0.50
+|   |   |   |   |--- class: 1
+|   |--- amount_vs_income_24h >  0.32
+|   |   |--- p2p_recipient_is_new <= 0.50
+|   |   |   |--- device_age_days <= 0.27
+|   |   |   |   |--- truncated branch of depth 3
+|   |   |   |--- device_age_days >  0.27
+|   |   |   |   |--- truncated branch of depth 5
+|   |   |--- p2p_recipient_is_new >  0.50
+|   |   |   |--- log_minutes_since_prev <= 5.11
+|   |   |   |   |--- truncated branch of depth 5
+|   |   |   |--- log_minutes_since_prev >  5.11
+|   |   |   |   |--- class: 0

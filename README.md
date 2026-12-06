@@ -70,12 +70,28 @@ After a block the client's outgoing operations are frozen (423) until the client
 are not in the history, so without the freeze a fraudster could retry later and pass once the 1-hour windows
 empty. State is kept in memory: a restart (or Reset demo) brings the demo back to its start.
 
+## GRU (final model)
+
+```bash
+python -m models.train_gru --overfit                       # sanity check: loss on a fake batch goes to ~0
+python -m models.train_gru --version v2 --seed 0           # -> artifacts/gru.pt, predictions/gru_v2_*.csv
+python -m models.train_gru --version v2 --seed 1           # -> artifacts/gru_s1.pt, predictions/gru_s1_v2_*.csv
+python -m models.train_gru --version v2 --seed 2           # -> artifacts/gru_s2.pt, predictions/gru_s2_v2_*.csv
+python -m models.train_gru --version v2 --features raw     # experiment E7: raw features only
+python -m models.train_gru --version v2 --shuffle-labels   # leakage check: PR-AUC must fall to the fraud rate
+python -m evaluation.select_on_val --version v2 --models rules logreg tree mlp gru gru_s1 gru_s2   # selection on val only
+```
+
+The final model is GRU seed 2 (best val PR-AUC, 0.9751; the rule was fixed before looking at test).
+The committed `artifacts/gru.pt` is a copy of `gru_s2.pt`. Retraining with `--seed 0` overwrites
+`artifacts/gru.pt`, so to reproduce the final model run seed 2 and copy `gru_s2.pt` to `gru.pt`.
+
 ## Models and evaluation (logistic regression, decision tree, comparison tables)
 
 ```bash
 python -m models.classic --version v2      # logreg + tree, experiments E3 and E4, best setting chosen on val
                                            # -> artifacts/logreg.pkl, artifacts/tree.pkl, predictions/, rows in experiments/log.csv
-python -m evaluation.evaluate --version v2 --models rules logreg tree mlp gru
+python -m evaluation.evaluate --version v2 --models rules logreg tree mlp gru_s2
                                            # -> evaluation/results/main_v2.csv, by_scenario_v2.csv, false_blocks_by_anomaly_v2.csv
 ```
 
