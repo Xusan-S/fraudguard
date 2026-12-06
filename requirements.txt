@@ -1,11 +1,14 @@
-torch
-numpy
-pandas
-pyarrow
-scikit-learn
-matplotlib
-fastapi
-uvicorn
-pytest
-pyyaml
-httpx
+# Python 3.11+ (pandas 3 needs 3.11). Pinned: logreg.pkl and tree.pkl were saved with scikit-learn 1.7.2,
+# gru.pt with torch 2.8.0.
+torch==2.8.0
+numpy==2.0.2
+pandas==3.1.2
+pyarrow==26.0.1
+scikit-learn==1.7.2
+matplotlib==3.11.2
+fastapi==0.165.2
+starlette==1.10.0
+uvicorn==0.55.0
+pytest==9.2.0
+PyYAML==6.0.4
+httpx==0.29.0

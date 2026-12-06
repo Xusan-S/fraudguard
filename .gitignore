@@ -227,3 +227,9 @@ data/
 predictions/
 *.parquet
 .DS_Store
+.venv*/
+# experimental model runs (seeds, shuffled labels); only the final artifacts are committed
+artifacts/*_s[0-9]*.pt
+artifacts/*_shuffled.pt
+artifacts/gru_raw*.pt
+artifacts/*.local.json
