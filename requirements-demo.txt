@@ -1,0 +1,3 @@
+# Only for the demo presentation (tests/demo_presentation.py), not needed for the models, the app or pytest.
+# Tested with this version. After installing: python -m playwright install chromium
+playwright==1.63.0
