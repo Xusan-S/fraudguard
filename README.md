@@ -6,8 +6,10 @@ Team: Xusan Samatov, Andrey Sedelkov, Amir Shayxutdinov, Aleksandrina Ryazanova.
 
 ## Setup
 
+Requires Python 3.11 or newer. Versions in `requirements.txt` are pinned: the saved models need exactly these versions.
+
 ```bash
-python3 -m venv .venv
+python3.11 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 python -m pytest
