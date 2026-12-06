@@ -70,6 +70,29 @@ After a block the client's outgoing operations are frozen (423) until the client
 are not in the history, so without the freeze a fraudster could retry later and pass once the 1-hour windows
 empty. State is kept in memory: a restart (or Reset demo) brings the demo back to its start.
 
+## Demo presentation (step by step, on click)
+
+```bash
+pip install -r requirements-demo.txt && python -m playwright install chromium   # once, only for the person who runs the demo
+python -m simulator.generate                                      # data/v2, if not there yet
+python -m tests.demo_presentation                                 # starts the app if it is not running
+```
+
+A browser opens the real app (the same server and trained models as above) and plays the demo scenarios.
+Before every action the field it touches is highlighted and the rest of the page is darkened; nothing happens
+until you click **Next** (or press Space, Right arrow or PageDown, so a presenter remote works). The list on the
+left shows all scenarios: click one to jump to it (the demo is reset first). Every result is checked like an
+autotest: PASS / FAIL next to the scenario and in the terminal. The app's code is not changed: the panels are
+added by the browser only during the demo.
+
+Scenarios: a normal payment; stolen account and "It was NOT me"; loan taken in the client's name; card testing;
+an honest big transfer blocked by GRU and made after "It was me" (logistic regression approves it); a scheme never
+seen in training (social engineering, "Play an attack": logistic regression misses, GRU catches); rules and
+impossible travel; the 1-sum "check" transfer (a limitation); the demo pensioner.
+
+Options: `--auto` (no clicks: a quick check before a rehearsal, all checks should pass), `--start N`
+(start from scenario N), `--headless`, `--url`.
+
 ## GRU (final model)
 
 ```bash
