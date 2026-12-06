@@ -69,3 +69,30 @@ Wrong input gets a 400/404 with a clear message and does not stop the server.
 After a block the client's outgoing operations are frozen (423) until the client confirms. Blocked attempts
 are not in the history, so without the freeze a fraudster could retry later and pass once the 1-hour windows
 empty. State is kept in memory: a restart (or Reset demo) brings the demo back to its start.
+
+## Models and evaluation (logistic regression, decision tree, comparison tables)
+
+```bash
+python -m models.classic --version v2      # logreg + tree, experiments E3 and E4, best setting chosen on val
+                                           # -> artifacts/logreg.pkl, artifacts/tree.pkl, predictions/, rows in experiments/log.csv
+python -m evaluation.evaluate --version v2 --models rules logreg tree mlp gru
+                                           # -> evaluation/results/main_v2.csv, by_scenario_v2.csv, false_blocks_by_anomaly_v2.csv
+```
+
+Every model saves `predictions/<model>_<version>_<split>.csv` (columns `txn_id, score`) for `val`, `test_seen`
+and `test_unseen` (contract 4); income operations are not scored. `evaluate.py` reads only these files, so every
+model is compared on the same operations with the same metrics: PR-AUC, recall at 1% FPR, attacks caught, money
+lost before the first block, recall by fraud scenario, false blocks on honest unusual operations by type.
+
+The threshold is chosen on `val` so that 1% of honest operations are blocked. Operations exactly at the threshold
+(many for the tree, which has ~20 distinct scores) are counted as blocked with the share that gives exactly 1%;
+the `*_strict` columns show the app's rule (block only `score > threshold`). Run all models in one command:
+each run rewrites `evaluation/results/main_<version>.csv`.
+
+Experiment E2 (are honest anomalies needed in the training data?):
+
+```bash
+python -m simulator.generate --no-normal-anomalies --version v2_no_anomalies
+python -m features.build --version v2_no_anomalies
+python -m evaluation.e2_anomalies          # -> evaluation/results/e2/e2_summary.csv, rows E2-* in experiments/log.csv
+```

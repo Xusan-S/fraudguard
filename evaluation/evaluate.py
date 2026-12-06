@@ -166,8 +166,14 @@ def evaluate_model(labels, model, version, pred_dir="predictions"):
         path = os.path.join(pred_dir, f"{model}_{version}_{split}.csv")
         if os.path.exists(path):
             preds[split] = join(labels, load_predictions(path), split)
+    if not preds:
+        raise FileNotFoundError(
+            f"no files {pred_dir}/{model}_{version}_<split>.csv; run the model first "
+            f"(it must save predictions for val, test_seen, test_unseen)")
     if "val" not in preds:
-        raise FileNotFoundError(f"{model}: need predictions on val to choose the threshold")
+        raise FileNotFoundError(
+            f"no {pred_dir}/{model}_{version}_val.csv; the threshold is chosen on val, "
+            f"so the model must save predictions for val too")
 
     val = preds["val"]
     thr = threshold_at_fpr(val["is_fraud"], val["score"])
