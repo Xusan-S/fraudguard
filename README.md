@@ -58,7 +58,10 @@ API: `POST /api/transactions` (new operation -> decision, fraud probability, up 
 `GET /api/users/{id}` (balance and history), `POST /api/users/{id}/clock` (demo time),
 `POST /api/users/{id}/income` (top-up, salary, micro-loan: not scored, kept in the history),
 `POST /api/users/{id}/confirm` (the client confirms a blocked operation was them),
-`POST /api/demo/reset`, `GET /api/models`, `POST /api/model` (choose the model).
+`POST /api/demo/reset`, `GET /api/demo/scenarios`, `POST /api/demo/replay/{scenario}?victim=0`
+(play a fraud scenario from the test data step by step through the selected model: the victim's real
+history up to the attack, then every operation of the attack; the first block stops it; see `app/replay.py`),
+`GET /api/models`, `POST /api/model` (choose the model).
 Wrong input gets a 400/404 with a clear message and does not stop the server.
 
 After a block the client's outgoing operations are frozen (423) until the client confirms. Blocked attempts

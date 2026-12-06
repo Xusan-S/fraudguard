@@ -236,19 +236,22 @@ class Client:
 
     def summary(self):
         return {"user_id": self.user_id, "persona": self.persona,
-                "name": f"{PERSONA_TITLES.get(self.persona, self.persona)} · {self.user_id}",
+                "name": f"{getattr(self, 'title', None) or PERSONA_TITLES.get(self.persona, self.persona)} · {self.user_id}",
                 "card": self.card_number(), "balance": self.balance}
 
 
 class Bank:
-    def __init__(self, clients):
+    def __init__(self, clients, replays=None):
         self.clients = {c.user_id: c for c in clients}
+        self.replays = replays or {}  # scenario -> [Replay], see app/replay.py
         self.lock = threading.Lock()  # 20 clicks in a row must not mix up one client's balance
 
     @classmethod
     def from_transactions(cls, txns, splits, personas, per_persona=1, min_ops=80, min_balance=1_500_000):
         """Demo clients: honest users from test_seen (no model was trained on them), one per persona.
         Preferred: home city Tashkent and enough money on the card for a convincing "theft"."""
+        from app.replay import find_replays
+        replays = find_replays(txns, splits, personas, min_history=min_ops)
         txns = txns[txns["user_id"].map(splits) == "test_seen"]
         attacked = set(txns.loc[txns["is_fraud"] == 1, "user_id"])
         honest = txns[~txns["user_id"].isin(attacked)]
@@ -265,7 +268,7 @@ class Bank:
         clients = [Client(u, info.loc[u, "persona"], honest.loc[honest["user_id"] == u, INPUT_COLUMNS])
                    for u in sorted(chosen.index, key=lambda u: list(PERSONA_TITLES).index(info.loc[u, "persona"])
                                    if info.loc[u, "persona"] in PERSONA_TITLES else 99)]
-        return cls(clients)
+        return cls(clients, replays)
 
     @classmethod
     def from_folder(cls, folder="data/v2", **kwargs):
