@@ -145,12 +145,19 @@ def chart_pr_auc(table, path):
         for b, v in zip(bars, t[col]):
             ax.text(b.get_x() + b.get_width() / 2, v + 0.015, f"{v:.2f}", ha="center", va="bottom",
                     fontsize=9, color=TEXT)
+    # a model that guesses at random gets PR-AUC = share of fraud, not 0.5
+    base = table.iloc[0][["pr_auc_seen", "pr_auc_unseen"]].mean()
+    ax.axhline(base, color=TEXT_2, linewidth=1, linestyle=(0, (4, 3)),
+               label=f"Random guessing = share of fraud ({base:.3f})")
     ax.set_xticks(x, t["model"])
     ax.set_ylim(0, 1.08)
     ax.set_ylabel("PR-AUC (higher is better)", color=TEXT_2)
     ax.set_title("Known schemes are caught well, new schemes are not", loc="left", color=TEXT,
-                 fontsize=12, pad=30)
-    ax.legend(frameon=False, loc="lower left", bbox_to_anchor=(0, 1.0), ncol=2, fontsize=9,
+                 fontsize=12, pad=48)
+    handles, names = ax.get_legend_handles_labels()
+    order = [i for i, n in enumerate(names) if not n.startswith("Random")] + \
+            [i for i, n in enumerate(names) if n.startswith("Random")]
+    ax.legend([handles[i] for i in order], [names[i] for i in order], frameon=False, loc="lower left", bbox_to_anchor=(0, 1.0), ncol=2, fontsize=9,
               labelcolor=TEXT, borderaxespad=0.2)
     style(ax)
     fig.tight_layout()

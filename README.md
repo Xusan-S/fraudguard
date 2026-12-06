@@ -115,3 +115,7 @@ python -m simulator.generate --no-normal-anomalies --version v2_no_anomalies
 python -m features.build --version v2_no_anomalies
 python -m evaluation.e2_anomalies          # -> evaluation/results/e2/e2_summary.csv, rows E2-* in experiments/log.csv
 ```
+
+In `e2_summary.csv` the columns without a prefix use the threshold chosen on v2 val for both models (only the
+training data differs); the `own_thr_*` columns use each model's own val, as it would really be tuned: a model
+trained without honest anomalies is also tuned without them, so its 1% promise breaks on real data.
