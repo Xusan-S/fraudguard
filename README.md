@@ -86,6 +86,10 @@ The final model is GRU seed 2 (best val PR-AUC, 0.9751; the rule was fixed befor
 The committed `artifacts/gru.pt` is a copy of `gru_s2.pt`. Retraining with `--seed 0` overwrites
 `artifacts/gru.pt`, so to reproduce the final model run seed 2 and copy `gru_s2.pt` to `gru.pt`.
 
+App QA before every rehearsal: `python -m tests.qa_app` checks the checklist through the API for every model
+(bad input, freeze, reset, attack replays, 20 operations in a row); manual steps and results are in
+`evaluation/APP_QA_CHECKLIST.md`.
+
 ## Models and evaluation (logistic regression, decision tree, comparison tables)
 
 ```bash
