@@ -93,6 +93,9 @@ python -m models.classic --version v2      # logreg + tree, experiments E3 and E
                                            # -> artifacts/logreg.pkl, artifacts/tree.pkl, predictions/, rows in experiments/log.csv
 python -m evaluation.evaluate --version v2 --models rules logreg tree mlp gru_s2
                                            # -> evaluation/results/main_v2.csv, by_scenario_v2.csv, false_blocks_by_anomaly_v2.csv
+python -m evaluation.report --version v2 --models rules logreg tree mlp gru_s2:GRU
+                                           # slide 6: comparison table (val PR-AUC used for selection + test metrics,
+                                           # "always honest" baseline) and 3 charts -> evaluation/results/final/
 ```
 
 Every model saves `predictions/<model>_<version>_<split>.csv` (columns `txn_id, score`) for `val`, `test_seen`
