@@ -54,6 +54,7 @@ Data is not committed: everyone generates the same data with this command. Colum
 
 ```bash
 python -m simulator.generate          # demo clients come from data/v2 (honest test_seen users)
+python -m features.build              # data/v2/features.parquet, needed by models.rules
 python -m models.rules --version v2   # artifacts/rules.json, until the trained models are in artifacts/
 uvicorn app.main:app                  # then open http://127.0.0.1:8000
 ```

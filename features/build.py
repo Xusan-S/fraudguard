@@ -87,7 +87,7 @@ class UserState:
         for c in CATEGORIES:
             f[f"cat_{c}"] = int(op["merchant_category"] == c)
         f["hour"] = ts.hour
-        f["day_of_week"] = ts.dayofweek
+        f["day_of_week"] = ts.day_of_week
         f["is_night"] = int(ts.hour in NIGHT_HOURS)
 
         # Novelty. The very first operation establishes the device and the city, it is not "new".
