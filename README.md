@@ -4,6 +4,19 @@ Real-time fraud detection for a mini banking app. Team project, Artificial Intel
 
 Team: Xusan Samatov, Andrey Sedelkov, Amir Shayxutdinov, Aleksandrina Ryazanova.
 
+## Quick start (one command)
+
+An alternative to the manual steps below: it creates `.venv`, installs `requirements.txt`, generates `data/v2`
+and starts the app at http://127.0.0.1:8000. Each step runs only when needed, so the second start takes seconds.
+
+```bash
+./start.sh            # macOS / Linux     (Windows: start.bat)
+./start.sh --demo     # + the step-by-step demo presentation (installs Playwright and Chromium once)
+```
+
+It needs Python 3.11–3.13 and finds it itself; if there is none, it installs 3.11 with Homebrew (macOS) or winget (Windows).
+Options: `--port N`, `--no-browser`, `--reinstall` (a clean `.venv`). Details: `start.py`.
+
 ## Setup
 
 Requires Python 3.11 or newer. Versions in `requirements.txt` are pinned: the saved models need exactly these versions.
@@ -41,6 +54,7 @@ Data is not committed: everyone generates the same data with this command. Colum
 
 ```bash
 python -m simulator.generate          # demo clients come from data/v2 (honest test_seen users)
+python -m features.build              # data/v2/features.parquet, needed by models.rules
 python -m models.rules --version v2   # artifacts/rules.json, until the trained models are in artifacts/
 uvicorn app.main:app                  # then open http://127.0.0.1:8000
 ```
